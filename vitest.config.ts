@@ -6,6 +6,7 @@ export default defineConfig({
     alias: {
       '@qozara/pwa-update': path.resolve(__dirname, 'packages/pwa-update/src/index.ts'),
       '@qozara/pwa-vite': path.resolve(__dirname, 'packages/pwa-vite/src/index.ts'),
+      '@qozara/pwa-agent-bridge': path.resolve(__dirname, 'packages/pwa-agent-bridge/src/index.ts'),
     },
   },
   test: {

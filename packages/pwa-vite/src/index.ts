@@ -12,3 +12,12 @@ export type {
   QozaraPwaVersionPluginOptions,
   VercelHeaderRule,
 } from './plugin.js';
+
+export { createAgentManifestFields } from './agent-manifest.js';
+export type {
+  LaunchHandlerClientMode,
+  AgentShareTargetParams,
+  AgentShareTargetConfig,
+  AgentManifestFields,
+  CreateAgentManifestOptions,
+} from './agent-manifest.js';

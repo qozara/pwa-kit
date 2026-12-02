@@ -1,0 +1,34 @@
+{
+  "name": "@qozara/pwa-agent-bridge",
+  "version": "1.0.0",
+  "description": "Zero-backend Bring-Your-Own-Agent (BYOA) bridge for local-first PWAs: URL hash & Android share_target ingress, opt-in iOS Shortcut clipboard handoff, WebMCP registration, runtime prompt builder, and composable React 18/19 setup wizard.",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qozara/pwa-kit.git",
+    "directory": "packages/pwa-agent-bridge"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0 <20.0.0"
+  },
+  "scripts": {
+    "build": "tsup",
+    "check": "tsc --noEmit -p ../../tsconfig.json"
+  },
+  "license": "MIT"
+}

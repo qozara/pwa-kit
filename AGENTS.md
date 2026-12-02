@@ -43,5 +43,6 @@ npm audit --audit-level=high
 | System Component | File Path |
 | :--- | :--- |
 | Update State Machine & React Hooks (`@qozara/pwa-update`) | `packages/pwa-update/` |
-| Vite Build Manifest Plugin (`@qozara/pwa-vite`) | `packages/pwa-vite/` |
+| Vite Build Manifest & Share Target Helpers (`@qozara/pwa-vite`) | `packages/pwa-vite/` |
+| External AI Agent Bridge (`@qozara/pwa-agent-bridge`) | `packages/pwa-agent-bridge/` |
 | Package Manifest & Scripts | `package.json` |

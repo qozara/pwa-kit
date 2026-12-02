@@ -24,8 +24,9 @@ On iOS Safari **standalone Home Screen PWAs**, WebKit runs the installed app in 
 
 | Package | Runtime | Description |
 | :--- | :--- | :--- |
-| **`@qozara/pwa-vite`** | Node / Vite 5–7 | `qozaraPwaVersionPlugin`, `resolveGitVersion`, `PWA_VERSION_GLOB_IGNORES`, and `PWA_VERCEL_NO_CACHE_HEADERS`. |
+| **`@qozara/pwa-vite`** | Node / Vite 5–7 | `qozaraPwaVersionPlugin`, `createAgentManifestFields`, `resolveGitVersion`, `PWA_VERSION_GLOB_IGNORES`, and `PWA_VERCEL_NO_CACHE_HEADERS`. |
 | **`@qozara/pwa-update`** | Browser + React 18/19 | Framework-agnostic `PwaUpdateManager` (`useSyncExternalStore` bindings, `PwaUpdateProvider`, singleton helpers, plus unstyled accessible `PwaUpdateBanner` & `VersionCheckControl`). |
+| **`@qozara/pwa-agent-bridge`** | Browser + React 18/19 | Zero-backend Bring-Your-Own-Agent (BYOA) bridge (`#qozara_cmd` hash, Android `share_target`, opt-in iOS 1-tap clipboard handoff, WebMCP `document.modelContext`, runtime prompt builder, and composable `AgentSetupWizard` / `AgentPasteButton` / `AgentHandoffBanner` with `en`/`es` presets). |
 
 ---
 
