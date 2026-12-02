@@ -11,7 +11,7 @@ This document defines operational guidelines, reliability constraints, and verif
    - Never delete IndexedDB, `localStorage`, or user application caches during Service Worker recovery; timeouts and network errors must return `'timeout'` / `'error'` (never false `'up-to-date'`).
 
 2. **Security-First & Zero-Vulnerability Policy**:
-   - Run `npm audit --audit-level=high`, `gitleaks`, and `semgrep` (via `verify-gates.sh`) before committing or pushing.
+   - Run `npm audit --audit-level=high` before committing or pushing. If optional maintainer SDLC tooling (`gitleaks`, `semgrep`, or `verify-gates.sh`) is installed, run it as well.
 
 3. **Test-Driven Development (`Red -> Green -> Refactor`)**:
    - Write failing Vitest tests in `packages/*/tests/` before modifying update state machines or Vite plugins; never skip or weaken assertions.
@@ -25,14 +25,15 @@ This document defines operational guidelines, reliability constraints, and verif
 ## Verification Command Registry
 
 ```bash
-# Deterministic SDLC quality gates
-~/.config/agent-harness/core/scripts/verify-gates.sh "$(pwd)"
-
-# Typecheck, lint, tests, and build
+# Standard baseline verification (required for all contributors)
 npm run check
 npm run lint
 npm test
 npm run build
+npm audit --audit-level=high
+
+# Optional maintainer SDLC quality gates (if qozara/agent-harness is installed)
+# ~/.config/agent-harness/core/scripts/verify-gates.sh "$(pwd)"
 ```
 
 ---
