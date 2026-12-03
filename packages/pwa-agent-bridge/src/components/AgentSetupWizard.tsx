@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAgentBridge } from '../react.js';
 import type { AgentBridgeLabels, AgentChannelId } from '../types.js';
 
@@ -32,6 +32,21 @@ export interface AgentSetupWizardProps {
   };
 }
 
+export function sanitizeIosShortcutUrl(rawUrl?: string): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'shortcuts:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function AgentSetupWizard({
   labels: propLabels,
   classNames,
@@ -52,15 +67,23 @@ export function AgentSetupWizard({
   } = useAgentBridge();
 
   const labels: AgentBridgeLabels = { ...ctxLabels, ...propLabels };
+  const safeShortcutUrl = useMemo(
+    () => sanitizeIosShortcutUrl(iosShortcutUrl),
+    [iosShortcutUrl]
+  );
+
   const [selectedChannel, setSelectedChannel] = useState<AgentChannelId>(
     () => orderedChannels[0] ?? 'chatgpt_claude'
   );
   const [copiedChannel, setCopiedChannel] = useState<AgentChannelId | null>(null);
   const [isSelfTestExpanded, setIsSelfTestExpanded] = useState(defaultSelfTestExpanded);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
       }
@@ -94,17 +117,21 @@ export function AgentSetupWizard({
   };
 
   const handleCopyPrompt = async (channel: Exclude<AgentChannelId, 'webmcp'>) => {
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      return;
+    }
     const prompt = getChannelPrompt(channel);
     try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(prompt);
-      }
+      await navigator.clipboard.writeText(prompt);
+      if (!isMountedRef.current) return;
       setCopiedChannel(channel);
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
       }
       copyTimerRef.current = setTimeout(() => {
-        setCopiedChannel(null);
+        if (isMountedRef.current) {
+          setCopiedChannel(null);
+        }
       }, 2200);
     } catch {
       // Ignore clipboard write rejection
@@ -184,9 +211,9 @@ export function AgentSetupWizard({
               </div>
             )}
 
-            {iosShortcutUrl && (
+            {safeShortcutUrl && (
               <a
-                href={iosShortcutUrl}
+                href={safeShortcutUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid={testIds?.iosShortcutLink ?? 'agent-wizard-ios-shortcut-link'}

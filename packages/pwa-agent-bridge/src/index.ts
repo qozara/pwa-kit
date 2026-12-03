@@ -39,7 +39,7 @@ export type {
   AgentBridgeProviderProps,
 } from './react.js';
 
-export { AgentSetupWizard } from './components/AgentSetupWizard.js';
+export { AgentSetupWizard, sanitizeIosShortcutUrl } from './components/AgentSetupWizard.js';
 export type {
   AgentSetupWizardClassNames,
   AgentSetupWizardProps,

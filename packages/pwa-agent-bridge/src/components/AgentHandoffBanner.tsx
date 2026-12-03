@@ -24,20 +24,29 @@ export function AgentHandoffBanner({
     labels,
   } = useAgentBridge();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [isBusy, setIsBusy] = useState(false);
 
   if (!isHandoffBannerVisible) {
     return null;
   }
 
   const handleReview = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
     setErrorMsg(null);
-    const res = await pasteFromClipboard();
-    if (res.status === 'empty') {
-      setErrorMsg(labels.pasteEmptyFeedback);
-    } else if (res.status === 'invalid') {
-      setErrorMsg(labels.pasteInvalidFeedback);
-    } else if (res.status === 'permission_denied') {
-      setErrorMsg(labels.pasteDeniedFeedback);
+    try {
+      const res = await pasteFromClipboard();
+      if (res.status === 'empty') {
+        setErrorMsg(labels.pasteEmptyFeedback);
+      } else if (res.status === 'invalid') {
+        setErrorMsg(labels.pasteInvalidFeedback);
+      } else if (res.status === 'permission_denied') {
+        setErrorMsg(labels.pasteDeniedFeedback);
+      } else if (res.status === 'replayed') {
+        setErrorMsg(labels.pasteReplayedFeedback);
+      }
+    } finally {
+      setIsBusy(false);
     }
   };
 
@@ -57,23 +66,25 @@ export function AgentHandoffBanner({
       <div className="flex items-center gap-2">
         <button
           type="button"
+          disabled={isBusy}
           data-testid="agent-handoff-paste-btn"
           onClick={() => void handleReview()}
           className={
             classNames?.actionButton ??
-            'rounded-md bg-amber-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-amber-400'
+            'rounded-md bg-amber-500 px-3 py-1 text-xs font-semibold text-slate-950 transition hover:bg-amber-400 disabled:opacity-50'
           }
         >
           {labels.handoffBannerAction}
         </button>
         <button
           type="button"
+          disabled={isBusy}
           data-testid="agent-handoff-dismiss-btn"
           onClick={dismissHandoffBanner}
           aria-label={labels.dismissLabel}
           className={
             classNames?.dismissButton ??
-            'rounded-md px-2 py-1 text-xs opacity-75 transition hover:opacity-100'
+            'rounded-md px-2 py-1 text-xs opacity-75 transition hover:opacity-100 disabled:opacity-50'
           }
         >
           ✕

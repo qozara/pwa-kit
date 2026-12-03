@@ -13,6 +13,8 @@ import { buildAgentChannelPrompt } from './prompts.js';
 import {
   AgentReplayStore,
   extractAgentEnvelope,
+  isPlainObject,
+  parseEnvelopeCandidate,
   validateActionPayload,
 } from './protocol.js';
 import type {
@@ -64,6 +66,14 @@ export interface AgentBridgeProviderProps {
   children: React.ReactNode;
 }
 
+const VALID_SOURCES = new Set<AgentIngressSource>([
+  'url_hash',
+  'share_target',
+  'clipboard',
+  'webmcp',
+  'self_test',
+]);
+
 function getClipboardPrefKey(appId: string): string {
   return `qozara_agent_clipboard_enabled_${appId}`;
 }
@@ -83,7 +93,19 @@ function readDeferredQueue(appId: string): StoredDeferredItem[] {
     const raw = sessionStorage.getItem(getDeferredQueueKey(appId));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as StoredDeferredItem[]) : [];
+    if (!Array.isArray(parsed)) return [];
+
+    const validItems: StoredDeferredItem[] = [];
+    for (const item of parsed) {
+      if (!isPlainObject(item)) continue;
+      const source = item.source as AgentIngressSource;
+      if (!VALID_SOURCES.has(source)) continue;
+      const envCheck = parseEnvelopeCandidate(item.envelope, appId);
+      if (envCheck.ok) {
+        validItems.push({ envelope: envCheck.envelope, source });
+      }
+    }
+    return validItems;
   } catch {
     return [];
   }
@@ -119,10 +141,16 @@ export function AgentBridgeProvider({
   const onInvalidRef = useRef(onInvalidCommand);
   onInvalidRef.current = onInvalidCommand;
 
+  const inFlightCmdIdsRef = useRef<Set<string>>(new Set());
+
   const replayStore = useMemo(
     () => new AgentReplayStore(`qozara_agent_consumed_${appId}_v1`, 50),
     [appId]
   );
+
+  const titleParam = shareParamNames?.title ?? 'qozara_share_title';
+  const textParam = shareParamNames?.text ?? 'qozara_share_text';
+  const urlParam = shareParamNames?.url ?? 'qozara_share_url';
 
   const [platform, setPlatform] = useState<AgentPlatformInfo>(() => detectAgentPlatform());
   const [isClipboardBridgeEnabled, setIsClipboardBridgeEnabledState] = useState<boolean>(() => {
@@ -133,6 +161,20 @@ export function AgentBridgeProvider({
   const [hasDeferredEnvelope, setHasDeferredEnvelope] = useState<boolean>(
     () => readDeferredQueue(appId).length > 0
   );
+
+  useEffect(() => {
+    setPlatform((prev) => {
+      const next = detectAgentPlatform();
+      if (
+        prev.kind === next.kind &&
+        prev.isStandalone === next.isStandalone &&
+        prev.supportsWebMcp === next.supportsWebMcp
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   const mergedLabels = useMemo<AgentBridgeLabels>(
     () => ({ ...AGENT_BRIDGE_EN, ...labelOverrides }),
@@ -163,8 +205,13 @@ export function AgentBridgeProvider({
       source: AgentIngressSource,
       skipReplayCheck = false
     ): Promise<'executed' | 'deferred' | 'replayed' | 'invalid'> => {
-      if (!skipReplayCheck && replayStore.hasConsumed(envelope.cmdId)) {
-        return 'replayed';
+      if (!skipReplayCheck) {
+        if (
+          inFlightCmdIdsRef.current.has(envelope.cmdId) ||
+          replayStore.hasConsumed(envelope.cmdId)
+        ) {
+          return 'replayed';
+        }
       }
 
       const actionDesc = actionsRef.current.find((a) => a.name === envelope.action);
@@ -179,15 +226,26 @@ export function AgentBridgeProvider({
         return 'invalid';
       }
 
+      inFlightCmdIdsRef.current.add(envelope.cmdId);
       let wasDeferred = false;
-      await actionDesc.execute(envelope.payload, {
-        source,
-        cmdId: envelope.cmdId,
-        envelope,
-        defer: () => {
-          wasDeferred = true;
-        },
-      });
+      try {
+        await actionDesc.execute(envelope.payload, {
+          source,
+          cmdId: envelope.cmdId,
+          envelope,
+          defer: () => {
+            wasDeferred = true;
+          },
+        });
+      } catch (err) {
+        onInvalidRef.current?.(
+          err instanceof Error ? err.message : 'Action execution failed',
+          source
+        );
+        return 'invalid';
+      } finally {
+        inFlightCmdIdsRef.current.delete(envelope.cmdId);
+      }
 
       if (wasDeferred) {
         const existing = readDeferredQueue(appId).filter(
@@ -249,10 +307,6 @@ export function AgentBridgeProvider({
     }
 
     const searchParams = new URLSearchParams(window.location.search);
-    const titleParam = shareParamNames?.title ?? 'qozara_share_title';
-    const textParam = shareParamNames?.text ?? 'qozara_share_text';
-    const urlParam = shareParamNames?.url ?? 'qozara_share_url';
-
     if (searchParams.get('qozara_handoff') === '1') {
       setIsHandoffBannerVisible(true);
       scrubCurrentUrl({ clearParams: ['qozara_handoff'] });
@@ -274,7 +328,7 @@ export function AgentBridgeProvider({
         onInvalidRef.current?.(extracted.reason, 'share_target');
       }
     }
-  }, [appId, dispatchEnvelope, scrubCurrentUrl, shareParamNames]);
+  }, [appId, dispatchEnvelope, scrubCurrentUrl, textParam, titleParam, urlParam]);
 
   useEffect(() => {
     void inspectUrlIngress();
@@ -291,7 +345,6 @@ export function AgentBridgeProvider({
 
   // Register WebMCP tools when supported
   useEffect(() => {
-    setPlatform(detectAgentPlatform());
     const cleanupWebMcp = registerWebMcpTools(actions, async (actionName, payload) => {
       const envelope: QozaraAgentEnvelope = {
         v: 1,
@@ -311,22 +364,43 @@ export function AgentBridgeProvider({
   }, [actions, appId, dispatchEnvelope]);
 
   const flushDeferredEnvelopes = useCallback(async (): Promise<number> => {
-    const queued = readDeferredQueue(appId);
-    if (queued.length === 0) {
+    const snapshot = readDeferredQueue(appId);
+    if (snapshot.length === 0) {
       setHasDeferredEnvelope(false);
       return 0;
     }
 
     writeDeferredQueue(appId, []);
-    setHasDeferredEnvelope(false);
-
     let executedCount = 0;
-    for (const item of queued) {
+    const retained: StoredDeferredItem[] = [];
+
+    for (const item of snapshot) {
       const res = await dispatchEnvelope(item.envelope, item.source);
       if (res === 'executed') {
         executedCount += 1;
+      } else if (res === 'invalid') {
+        // Retain item if handler threw transiently unless schema itself is invalid
+        const actionDesc = actionsRef.current.find((a) => a.name === item.envelope.action);
+        if (
+          actionDesc &&
+          validateActionPayload(actionDesc.inputSchema, item.envelope.payload).valid
+        ) {
+          retained.push(item);
+        }
       }
     }
+
+    if (retained.length > 0) {
+      const newlyDeferred = readDeferredQueue(appId);
+      const merged = [...retained];
+      for (const next of newlyDeferred) {
+        if (!merged.some((m) => m.envelope.cmdId === next.envelope.cmdId)) {
+          merged.push(next);
+        }
+      }
+      writeDeferredQueue(appId, merged);
+    }
+
     setHasDeferredEnvelope(readDeferredQueue(appId).length > 0);
     return executedCount;
   }, [appId, dispatchEnvelope]);
@@ -362,7 +436,6 @@ export function AgentBridgeProvider({
     }
 
     setIsHandoffBannerVisible(false);
-    // Best-effort clear of consumed agent command from clipboard
     if (typeof navigator.clipboard.writeText === 'function') {
       void navigator.clipboard.writeText('').catch(() => {});
     }

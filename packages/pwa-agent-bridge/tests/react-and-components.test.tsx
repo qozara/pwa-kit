@@ -29,7 +29,7 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
     delete (document as unknown as Record<string, unknown>).modelContext;
   });
 
-  it('ingests #qozara_cmd hash on mount, scrubs URL via replaceState, and prevents replay', async () => {
+  it('ingests #qozara_cmd hash and Android ?qozara_share_text on mount, scrubs URL, and prevents replay', async () => {
     const executeSpy = vi.fn().mockResolvedValue(undefined);
     const actions: AgentActionDescriptor[] = [
       {
@@ -74,13 +74,41 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
 
     // Re-mounting with same cmdId must be blocked by replay store
     window.history.replaceState({}, '', `/${hash}`);
+    const secondRender = render(
+      <AgentBridgeProvider appId="quomida" appName="Quomida" actions={actions}>
+        <div>Host App</div>
+      </AgentBridgeProvider>
+    );
+    await new Promise((r) => setTimeout(r, 25));
+    expect(executeSpy).toHaveBeenCalledTimes(1);
+    secondRender.unmount();
+
+    // Android share_target ?qozara_share_text=...
+    const sharePayload = encodeURIComponent(
+      `Here is your weight entry:\n\`\`\`json\n${JSON.stringify({
+        v: 1,
+        appId: 'quomida',
+        cmdId: 'share-102',
+        action: 'log_weight',
+        payload: { weight: 75.5 },
+      })}\n\`\`\``
+    );
+    window.history.replaceState({}, '', `/?qozara_share_text=${sharePayload}`);
+
     render(
       <AgentBridgeProvider appId="quomida" appName="Quomida" actions={actions}>
         <div>Host App</div>
       </AgentBridgeProvider>
     );
-    await new Promise((r) => setTimeout(r, 30));
-    expect(executeSpy).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(executeSpy).toHaveBeenLastCalledWith(
+      { weight: 75.5 },
+      expect.objectContaining({ source: 'share_target', cmdId: 'share-102' })
+    );
+    expect(window.location.search).toBe('');
   });
 
   it('supports deferEnvelope across unauthenticated/missing-context redirects and flushes when ready', async () => {
@@ -157,23 +185,24 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
     expect(screen.getByTestId('deferred-flag').textContent).toBe('false');
   });
 
-  it('never reads navigator.clipboard automatically on mount or visibilitychange, reading only on explicit user click', async () => {
-    const readTextSpy = vi.fn().mockResolvedValue(
-      encodeClipboardEnvelope({
-        v: 1,
-        appId: 'quodo',
-        cmdId: 'clip-303',
-        action: 'complete_task',
-        payload: { taskQuery: 'Buy milk' },
-      })
-    );
+  it('never reads navigator.clipboard automatically on mount or visibilitychange, guards concurrent clicks, and surfaces paste feedback', async () => {
+    let clipboardContents = encodeClipboardEnvelope({
+      v: 1,
+      appId: 'quodo',
+      cmdId: 'clip-303',
+      action: 'complete_task',
+      payload: { taskQuery: 'Buy milk' },
+    });
+    const readTextSpy = vi.fn(async () => clipboardContents);
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { readText: readTextSpy, writeText: writeTextSpy },
     });
 
-    const executeSpy = vi.fn().mockResolvedValue(undefined);
+    const executeSpy = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
     const actions: AgentActionDescriptor[] = [
       {
         name: 'complete_task',
@@ -201,26 +230,38 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
     document.dispatchEvent(new Event('visibilitychange'));
     expect(readTextSpy).not.toHaveBeenCalled();
 
-    // Banner appears due to ?qozara_handoff=1, and URL param is scrubbed
+    // Rapid double-click on banner button must only execute once
     expect(window.location.search).toBe('');
     const bannerBtn = screen.getByTestId('agent-handoff-paste-btn');
     fireEvent.click(bannerBtn);
+    fireEvent.click(bannerBtn);
 
     await waitFor(() => {
-      expect(readTextSpy).toHaveBeenCalledTimes(1);
-      expect(executeSpy).toHaveBeenCalledWith(
-        { taskQuery: 'Buy milk' },
-        expect.objectContaining({ source: 'clipboard', cmdId: 'clip-303' })
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(executeSpy).toHaveBeenCalledWith(
+      { taskQuery: 'Buy milk' },
+      expect.objectContaining({ source: 'clipboard', cmdId: 'clip-303' })
+    );
+
+    // Clicking AgentPasteButton with non-command clipboard text surfaces invalid feedback
+    clipboardContents = 'regular user clipboard note';
+    fireEvent.click(screen.getByTestId('agent-paste-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('agent-paste-btn-feedback').textContent).toBe(
+        AGENT_BRIDGE_LOCALES.en.pasteInvalidFeedback
       );
     });
   });
 
-  it('registers WebMCP tools on document.modelContext and renders localized Setup Wizard with Try Sample Action', async () => {
+  it('registers & unregisters WebMCP tools, blocks unsafe iosShortcutUrl schemes, and runs Setup Wizard Try Sample Action', async () => {
     const registeredTools: Array<{ name: string; execute: (args: Record<string, unknown>) => Promise<unknown> }> = [];
+    const unregisterSpy = vi.fn();
     (document as unknown as Record<string, unknown>).modelContext = {
       registerTool: vi.fn((tool) => {
         registeredTools.push(tool);
       }),
+      unregisterTool: unregisterSpy,
     };
 
     Object.defineProperty(navigator, 'userAgent', {
@@ -244,6 +285,22 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
       },
     ];
 
+    // First verify javascript: URL is blocked
+    const unsafeRender = render(
+      <AgentBridgeProvider
+        appId="quodo"
+        appName="Quodo"
+        actions={actions}
+        iosShortcutUrl="javascript:alert(1)"
+      >
+        <AgentSetupWizard labels={AGENT_BRIDGE_LOCALES.es} />
+      </AgentBridgeProvider>
+    );
+    expect(screen.queryByTestId('agent-wizard-ios-shortcut-link')).toBeNull();
+    unsafeRender.unmount();
+    expect(unregisterSpy).toHaveBeenCalledWith('add_tasks');
+
+    // Now render with valid https:// iCloud Shortcut URL
     render(
       <AgentBridgeProvider
         appId="quodo"
@@ -255,20 +312,17 @@ describe('@qozara/pwa-agent-bridge React provider, iOS clipboard safety, WebMCP,
       </AgentBridgeProvider>
     );
 
-    // WebMCP registered
-    expect(registeredTools).toHaveLength(1);
-    expect(registeredTools[0].name).toBe('add_tasks');
-    await registeredTools[0].execute({ items: [{ title: 'From WebMCP' }] });
+    await registeredTools[registeredTools.length - 1].execute({
+      items: [{ title: 'From WebMCP' }],
+    });
     expect(executeSpy).toHaveBeenCalledWith(
       { items: [{ title: 'From WebMCP' }] },
       expect.objectContaining({ source: 'webmcp' })
     );
 
-    // Spanish localization + iOS shortcut link rendered first on iPhone UA
     const shortcutLink = screen.getByTestId('agent-wizard-ios-shortcut-link') as HTMLAnchorElement;
     expect(shortcutLink.href).toContain('icloud.com/shortcuts/');
 
-    // Self-test button triggers samplePayload
     fireEvent.click(screen.getByTestId('agent-wizard-self-test-btn'));
     await waitFor(() => {
       expect(executeSpy).toHaveBeenCalledWith(
