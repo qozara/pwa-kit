@@ -13,7 +13,8 @@
     "baseUrl": ".",
     "paths": {
       "@qozara/pwa-update": ["./packages/pwa-update/src/index.ts"],
-      "@qozara/pwa-vite": ["./packages/pwa-vite/src/index.ts"]
+      "@qozara/pwa-vite": ["./packages/pwa-vite/src/index.ts"],
+      "@qozara/pwa-agent-bridge": ["./packages/pwa-agent-bridge/src/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*", "packages/*/tests/**/*"],

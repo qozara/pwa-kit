@@ -11,7 +11,7 @@
     "npm": ">=10.0.0"
   },
   "scripts": {
-    "build": "npm run build -w @qozara/pwa-vite && npm run build -w @qozara/pwa-update",
+    "build": "npm run build -w @qozara/pwa-vite && npm run build -w @qozara/pwa-update && npm run build -w @qozara/pwa-agent-bridge",
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "tsc --noEmit",

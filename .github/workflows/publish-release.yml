@@ -53,3 +53,20 @@ jobs:
           else
             echo "Version $LOCAL_VERSION is already published. Skipping."
           fi
+
+      - name: Publish PWA Agent Bridge Package
+        run: |
+          cd packages/pwa-agent-bridge
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          ANY_PUBLISHED=$(npm view @qozara/pwa-agent-bridge version 2>/dev/null || echo "")
+          if [ -z "$ANY_PUBLISHED" ]; then
+            echo "@qozara/pwa-agent-bridge is not yet bootstrapped on npm. Skipping until 1-time bootstrap + Trusted Publishing is configured."
+            exit 0
+          fi
+          PUBLISHED=$(npm view @qozara/pwa-agent-bridge@$LOCAL_VERSION version 2>/dev/null || echo "")
+          if [ -z "$PUBLISHED" ]; then
+            echo "Publishing @qozara/pwa-agent-bridge@$LOCAL_VERSION..."
+            npm publish --provenance --access public
+          else
+            echo "Version $LOCAL_VERSION is already published. Skipping."
+          fi
