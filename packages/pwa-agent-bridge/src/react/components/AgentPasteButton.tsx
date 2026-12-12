@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { useAgentBridge } from '../react.js';
-import type { ClipboardImportResult } from '../types.js';
+import type { ClipboardImportResult } from '../../types/platform.js';
+import { useAgentBridge } from '../hooks.js';
 
 export interface AgentPasteButtonClassNames {
   wrapper?: string;
@@ -8,9 +8,11 @@ export interface AgentPasteButtonClassNames {
   feedback?: string;
 }
 
+export type AgentPasteButtonVisibility = 'opt-in' | 'ios-only' | 'always';
+
 export interface AgentPasteButtonProps {
-  /** When true, renders even if `isClipboardBridgeEnabled` is false. Defaults to false. */
-  alwaysVisible?: boolean;
+  /** Controls visibility policy. Defaults to `'opt-in'` (shown when user enables clipboard bridge). */
+  visibility?: AgentPasteButtonVisibility;
   label?: string;
   icon?: React.ReactNode;
   classNames?: AgentPasteButtonClassNames;
@@ -19,18 +21,22 @@ export interface AgentPasteButtonProps {
 }
 
 export function AgentPasteButton({
-  alwaysVisible = false,
+  visibility = 'opt-in',
   label,
   icon,
   classNames,
   testId = 'agent-paste-btn',
   onResult,
 }: AgentPasteButtonProps) {
-  const { isClipboardBridgeEnabled, pasteFromClipboard, labels } = useAgentBridge();
+  const { isClipboardBridgeEnabled, platform, pasteFromClipboard, labels } = useAgentBridge();
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
 
-  if (!alwaysVisible && !isClipboardBridgeEnabled) {
+  const shouldShow =
+    visibility === 'always' ||
+    (visibility === 'ios-only' ? platform.isIos && isClipboardBridgeEnabled : isClipboardBridgeEnabled);
+
+  if (!shouldShow) {
     return null;
   }
 
@@ -41,13 +47,15 @@ export function AgentPasteButton({
       const result = await pasteFromClipboard();
       onResult?.(result);
       if (result.status === 'empty') {
-        setFeedback(labels.pasteEmptyFeedback);
+        setFeedback(labels.paste.emptyFeedback);
       } else if (result.status === 'invalid') {
-        setFeedback(labels.pasteInvalidFeedback);
+        setFeedback(result.validationErrors?.[0] ?? labels.paste.invalidFeedback);
       } else if (result.status === 'permission_denied') {
-        setFeedback(labels.pasteDeniedFeedback);
+        setFeedback(labels.paste.deniedFeedback);
+      } else if (result.status === 'unavailable') {
+        setFeedback(labels.paste.unavailableFeedback);
       } else if (result.status === 'replayed') {
-        setFeedback(labels.pasteReplayedFeedback);
+        setFeedback(labels.paste.replayedFeedback);
       }
     } finally {
       setIsBusy(false);
@@ -61,15 +69,15 @@ export function AgentPasteButton({
         data-testid={testId}
         disabled={isBusy}
         onClick={() => void handleClick()}
-        aria-label={label ?? labels.pasteButtonLabel}
-        title={label ?? labels.pasteButtonLabel}
+        aria-label={label ?? labels.paste.buttonLabel}
+        title={label ?? labels.paste.buttonLabel}
         className={
           classNames?.button ??
           'inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-400 transition hover:bg-amber-500/20 disabled:opacity-50'
         }
       >
         <span aria-hidden="true">{icon ?? '✨'}</span>
-        <span>{label ?? labels.pasteButtonLabel}</span>
+        <span>{label ?? labels.paste.buttonLabel}</span>
       </button>
       {feedback && (
         <span

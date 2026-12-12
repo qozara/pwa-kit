@@ -1,0 +1,529 @@
+import React, {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AgentCommandDispatcher } from '../core/dispatcher.js';
+import { scrubUrlIngress } from '../core/url-ingress.js';
+import { extractErrorMessage } from '../diagnostics/errors.js';
+import { AgentDiagnosticsCollector } from '../diagnostics/logger.js';
+import { AGENT_BRIDGE_EN, mergeAgentBridgeLabels } from '../i18n/index.js';
+import {
+  DEFAULT_ANDROID_SHARE_PARAMS,
+  extractAndroidShareText,
+  type AndroidShareParamNames,
+} from '../platforms/android/android-share.js';
+import { detectAgentPlatform, getOrderedAgentChannels } from '../platforms/detect.js';
+import { partitionIosShortcuts } from '../platforms/ios/ios-adapter.js';
+import { clearClipboardBestEffort, readClipboardTextSafely } from '../platforms/ios/ios-clipboard.js';
+import { buildAgentChannelPrompt } from '../platforms/prompts.js';
+import { registerWebMcpTools } from '../platforms/webmcp/webmcp-adapter.js';
+import type { AgentBridgeLogger, AgentErrorCode } from '../types/diagnostics.js';
+import type { AgentBridgeLabels, DeepPartial } from '../types/i18n.js';
+import type {
+  AgentChannelId,
+  AgentPlatformInfo,
+  ClipboardImportResult,
+  IosShortcutPreset,
+  SanitizedIosShortcutPreset,
+} from '../types/platform.js';
+import type {
+  AgentActionDescriptor,
+  AgentDispatchResult,
+  AgentIngressSource,
+  AgentPromptOptions,
+  QozaraAgentEnvelope,
+} from '../types/protocol.js';
+
+export type AgentIngressBannerState =
+  | { kind: 'handoff' }
+  | {
+      kind: 'error' | 'warning';
+      code: AgentErrorCode | 'COMMAND_REPLAYED';
+      source: AgentIngressSource;
+      message: string;
+      details?: readonly string[];
+    };
+
+export interface AgentBridgeContextValue {
+  appId: string;
+  appName: string;
+  appUrl?: string;
+  isReady: boolean;
+  iosShortcuts: readonly SanitizedIosShortcutPreset[];
+  actions: readonly AgentActionDescriptor[];
+  platform: AgentPlatformInfo;
+  orderedChannels: AgentChannelId[];
+  labels: AgentBridgeLabels;
+  diagnostics: AgentDiagnosticsCollector;
+  isDiagnosticsEnabled: boolean;
+  isClipboardBridgeEnabled: boolean;
+  setClipboardBridgeEnabled: (enabled: boolean) => void;
+  activeBanner: AgentIngressBannerState | null;
+  dismissBanner: () => void;
+  hasDeferredEnvelope: boolean;
+  pasteFromClipboard: () => Promise<ClipboardImportResult>;
+  flushDeferredEnvelopes: () => Promise<number>;
+  runSampleAction: (actionName?: string) => Promise<boolean>;
+  getChannelPrompt: (channel: Exclude<AgentChannelId, 'webmcp'>) => string;
+}
+
+export const AgentBridgeContext = createContext<AgentBridgeContextValue | null>(null);
+
+export interface AgentBridgeProviderProps {
+  appId: string;
+  appName: string;
+  appUrl?: string;
+  iosShortcuts?: readonly IosShortcutPreset[];
+  actions: readonly AgentActionDescriptor[];
+  /** Declarative readiness flag. Commands arriving while false are buffered and auto-flushed when true. */
+  isReady?: boolean;
+  promptOptions?: AgentPromptOptions;
+  labels?: DeepPartial<AgentBridgeLabels>;
+  shareParamNames?: Partial<AndroidShareParamNames>;
+  /** Enables ring-buffer capture for `<DiagnosticsDrawer />`. Defaults to false (zero render/memory overhead). */
+  enableDiagnostics?: boolean;
+  logger?: AgentBridgeLogger;
+  onDispatchResult?: (result: AgentDispatchResult) => void;
+  children: React.ReactNode;
+}
+
+function getClipboardPrefKey(appId: string): string {
+  return `qozara_agent_clipboard_enabled_${appId}`;
+}
+
+function formatDispatchFailureBanner(
+  res: Extract<AgentDispatchResult, { status: 'invalid' | 'replayed' }>,
+  labels: AgentBridgeLabels,
+  appName: string
+): AgentIngressBannerState {
+  if (res.status === 'replayed') {
+    return {
+      kind: 'warning',
+      code: 'COMMAND_REPLAYED',
+      source: res.source,
+      message: labels.errors.replayedCommand,
+    };
+  }
+
+  let message = labels.errors.malformedCommand;
+  switch (res.code) {
+    case 'APP_ID_MISMATCH':
+      message = labels.errors.appMismatch
+        .replace('{targetApp}', res.targetAppId ?? '?')
+        .replace('{appName}', appName);
+      break;
+    case 'UNKNOWN_ACTION':
+      message = labels.errors.unknownAction
+        .replace('{action}', res.action ?? '?')
+        .replace('{appName}', appName);
+      break;
+    case 'SCHEMA_VALIDATION_FAILED':
+      message = labels.errors.schemaInvalid.replace('{appName}', appName);
+      break;
+    case 'ACTION_EXECUTION_FAILED':
+      message = labels.errors.executionFailed;
+      break;
+    case 'PAYLOAD_TOO_LARGE':
+      message = labels.errors.payloadTooLarge;
+      break;
+    default:
+      message = labels.errors.malformedCommand;
+  }
+
+  const details =
+    res.validationErrors && res.validationErrors.length > 0
+      ? res.validationErrors
+      : res.message
+        ? [res.message]
+        : undefined;
+
+  return {
+    kind: 'error',
+    code: res.code,
+    source: res.source,
+    message,
+    details,
+  };
+}
+
+export function AgentBridgeProvider({
+  appId,
+  appName,
+  appUrl,
+  iosShortcuts: rawIosShortcuts,
+  actions,
+  isReady = true,
+  promptOptions,
+  labels: labelOverrides,
+  shareParamNames,
+  enableDiagnostics = false,
+  logger,
+  onDispatchResult,
+  children,
+}: AgentBridgeProviderProps) {
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  const promptOptionsRef = useRef(promptOptions);
+  promptOptionsRef.current = promptOptions;
+
+  const onDispatchResultRef = useRef(onDispatchResult);
+  onDispatchResultRef.current = onDispatchResult;
+
+  const mergedLabels = useMemo<AgentBridgeLabels>(
+    () => mergeAgentBridgeLabels(AGENT_BRIDGE_EN, labelOverrides),
+    [labelOverrides]
+  );
+  const labelsRef = useRef(mergedLabels);
+  labelsRef.current = mergedLabels;
+
+  // Lazy per-appId refs guarantee single instance without disable-comment lint violations
+  const instancesRef = useRef<{
+    appId: string;
+    diagnostics: AgentDiagnosticsCollector;
+    dispatcher: AgentCommandDispatcher;
+  } | null>(null);
+
+  if (!instancesRef.current || instancesRef.current.appId !== appId) {
+    const diagnostics = new AgentDiagnosticsCollector({
+      captureHistory: enableDiagnostics,
+      logger,
+    });
+    const dispatcher = new AgentCommandDispatcher({
+      appId,
+      actions,
+      isReady,
+      diagnostics,
+    });
+    instancesRef.current = { appId, diagnostics, dispatcher };
+  }
+
+  const { diagnostics, dispatcher } = instancesRef.current;
+
+  dispatcher.setActions(actions);
+  dispatcher.setReady(isReady);
+
+  useEffect(() => {
+    diagnostics.setCaptureHistory(enableDiagnostics);
+  }, [diagnostics, enableDiagnostics]);
+
+  useEffect(() => {
+    diagnostics.setLogger(logger);
+  }, [diagnostics, logger]);
+
+  // Pure sanitization in render phase; unsafe URL diagnostics emitted post-render in useEffect
+  const shortcutOutcome = useMemo(
+    () => partitionIosShortcuts(rawIosShortcuts),
+    [rawIosShortcuts]
+  );
+
+  useEffect(() => {
+    for (const rej of shortcutOutcome.rejected) {
+      diagnostics.emit({
+        level: 'warn',
+        code: 'UNSAFE_SHORTCUT_URL',
+        message: `Blocked unsafe iOS shortcut "${rej.id}" (${rej.reason})`,
+        details: {
+          shortcutId: rej.id,
+          reason: rej.reason,
+          ...(rej.protocol ? { protocol: rej.protocol } : {}),
+        },
+      });
+    }
+  }, [diagnostics, shortcutOutcome.rejected]);
+
+  const titleParam = shareParamNames?.title ?? DEFAULT_ANDROID_SHARE_PARAMS.title;
+  const textParam = shareParamNames?.text ?? DEFAULT_ANDROID_SHARE_PARAMS.text;
+  const urlParam = shareParamNames?.url ?? DEFAULT_ANDROID_SHARE_PARAMS.url;
+
+  const [platform, setPlatform] = useState<AgentPlatformInfo>(() => detectAgentPlatform());
+  const [isClipboardBridgeEnabled, setIsClipboardBridgeEnabledState] = useState<boolean>(() => {
+    if (typeof localStorage === 'undefined') return false;
+    try {
+      return localStorage.getItem(getClipboardPrefKey(appId)) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [activeBanner, setActiveBanner] = useState<AgentIngressBannerState | null>(null);
+  const [hasDeferredEnvelope, setHasDeferredEnvelope] = useState<boolean>(() =>
+    dispatcher.hasDeferred()
+  );
+
+  useEffect(() => {
+    setPlatform((prev) => {
+      const next = detectAgentPlatform();
+      if (
+        prev.kind === next.kind &&
+        prev.isStandalone === next.isStandalone &&
+        prev.supportsWebMcp === next.supportsWebMcp &&
+        prev.supportsClipboardRead === next.supportsClipboardRead &&
+        prev.supportsClipboardWrite === next.supportsClipboardWrite
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const setClipboardBridgeEnabled = useCallback(
+    (enabled: boolean) => {
+      setIsClipboardBridgeEnabledState(enabled);
+      if (typeof localStorage !== 'undefined') {
+        try {
+          if (enabled) {
+            localStorage.setItem(getClipboardPrefKey(appId), 'true');
+          } else {
+            localStorage.removeItem(getClipboardPrefKey(appId));
+          }
+        } catch (err) {
+          diagnostics.emit({
+            level: 'warn',
+            code: 'STORAGE_FALLBACK_ACTIVE',
+            message: `Failed to persist clipboard preference: ${extractErrorMessage(err, 'storage error')}`,
+            cause: err,
+          });
+        }
+      }
+    },
+    [appId, diagnostics]
+  );
+
+  const handleDispatchResult = useCallback(
+    (result: AgentDispatchResult, surfaceBanner: boolean) => {
+      setHasDeferredEnvelope(dispatcher.hasDeferred());
+      onDispatchResultRef.current?.(result);
+
+      if (surfaceBanner && (result.status === 'invalid' || result.status === 'replayed')) {
+        setActiveBanner(formatDispatchFailureBanner(result, labelsRef.current, appName));
+      }
+    },
+    [appName, dispatcher]
+  );
+
+  const inspectUrlIngress = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+
+    const hash = window.location.hash;
+    if (hash && hash.includes('qozara_cmd=')) {
+      scrubUrlIngress({ clearHash: true }, diagnostics);
+      const result = await dispatcher.dispatchRawInput(hash, 'url_hash');
+      handleDispatchResult(result, true);
+    }
+
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('qozara_handoff') === '1') {
+      setActiveBanner({ kind: 'handoff' });
+      scrubUrlIngress({ clearParams: ['qozara_handoff'] }, diagnostics);
+    }
+
+    const combinedShare = extractAndroidShareText(searchParams, {
+      title: titleParam,
+      text: textParam,
+      url: urlParam,
+    });
+    if (combinedShare) {
+      scrubUrlIngress({ clearParams: [titleParam, textParam, urlParam] }, diagnostics);
+      const result = await dispatcher.dispatchRawInput(combinedShare, 'share_target');
+      handleDispatchResult(result, true);
+    }
+  }, [diagnostics, dispatcher, handleDispatchResult, textParam, titleParam, urlParam]);
+
+  useEffect(() => {
+    void inspectUrlIngress();
+    if (typeof window === 'undefined') return;
+
+    const onHashChange = () => {
+      void inspectUrlIngress();
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [inspectUrlIngress]);
+
+  // Declarative auto-flush whenever `isReady` transitions to true & forward flushed outcomes
+  const flushDeferredEnvelopes = useCallback(async (): Promise<number> => {
+    const results = await dispatcher.flushDeferredResults();
+    for (const res of results) {
+      handleDispatchResult(res, true);
+    }
+    setHasDeferredEnvelope(dispatcher.hasDeferred());
+    return results.filter((r) => r.status === 'executed').length;
+  }, [dispatcher, handleDispatchResult]);
+
+  useEffect(() => {
+    if (isReady && hasDeferredEnvelope) {
+      void flushDeferredEnvelopes();
+    }
+  }, [flushDeferredEnvelopes, hasDeferredEnvelope, isReady]);
+
+  // Register WebMCP tools when supported
+  useEffect(() => {
+    const cleanupWebMcp = registerWebMcpTools(
+      actions,
+      async (actionName, payload) => {
+        const envelope: QozaraAgentEnvelope = {
+          v: 1,
+          appId,
+          cmdId: `webmcp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          action: actionName,
+          payload,
+        };
+        const result = await dispatcher.dispatchEnvelope(envelope, 'webmcp', true);
+        handleDispatchResult(result, false);
+        if (result.status === 'invalid') {
+          return { ok: false, error: result.message };
+        }
+        return { ok: true };
+      },
+      diagnostics
+    );
+
+    return cleanupWebMcp;
+  }, [actions, appId, diagnostics, dispatcher, handleDispatchResult]);
+
+  const pasteFromClipboard = useCallback(async (): Promise<ClipboardImportResult> => {
+    const readRes = await readClipboardTextSafely(diagnostics);
+    if (readRes.status === 'unavailable') {
+      return { status: 'unavailable', message: readRes.message };
+    }
+    if (readRes.status === 'permission_denied') {
+      return { status: 'permission_denied', message: readRes.message };
+    }
+    if (readRes.status === 'read_failed') {
+      return {
+        status: 'invalid',
+        code: 'CLIPBOARD_READ_FAILED',
+        message: readRes.message,
+      };
+    }
+    if (readRes.status === 'empty') {
+      return { status: 'empty' };
+    }
+
+    const result = await dispatcher.dispatchRawInput(readRes.text, 'clipboard');
+    handleDispatchResult(result, false);
+
+    if (result.status === 'replayed') {
+      setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
+      return { status: 'replayed', cmdId: result.cmdId };
+    }
+    if (result.status === 'invalid') {
+      return {
+        status: 'invalid',
+        code: result.code,
+        message: result.message,
+        targetAppId: result.targetAppId,
+        validationErrors: result.validationErrors,
+      };
+    }
+
+    setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
+    void clearClipboardBestEffort(diagnostics);
+
+    return result.status === 'deferred'
+      ? {
+          status: 'deferred',
+          action: result.action,
+          cmdId: result.cmdId,
+          reason: result.reason,
+        }
+      : { status: 'executed', action: result.action, cmdId: result.cmdId };
+  }, [diagnostics, dispatcher, handleDispatchResult]);
+
+  const runSampleAction = useCallback(
+    async (actionName?: string): Promise<boolean> => {
+      const target = actionName
+        ? actionsRef.current.find((a) => a.name === actionName)
+        : (actionsRef.current.find((a) => a.samplePayload !== undefined) ?? actionsRef.current[0]);
+
+      if (!target || !target.samplePayload) {
+        return false;
+      }
+
+      const envelope: QozaraAgentEnvelope = {
+        v: 1,
+        appId,
+        cmdId: `selftest-${Date.now()}`,
+        action: target.name,
+        payload: target.samplePayload,
+      };
+      const res = await dispatcher.dispatchEnvelope(envelope, 'self_test', true);
+      handleDispatchResult(res, false);
+      return res.status === 'executed' || res.status === 'deferred';
+    },
+    [appId, dispatcher, handleDispatchResult]
+  );
+
+  const getChannelPrompt = useCallback(
+    (channel: Exclude<AgentChannelId, 'webmcp'>): string =>
+      buildAgentChannelPrompt(channel, {
+        appId,
+        appName,
+        appUrl,
+        actions: actionsRef.current,
+        promptOptions: promptOptionsRef.current,
+      }),
+    [appId, appName, appUrl]
+  );
+
+  const orderedChannels = useMemo(() => getOrderedAgentChannels(platform), [platform]);
+
+  const dismissBanner = useCallback(() => {
+    setActiveBanner(null);
+  }, []);
+
+  const contextValue = useMemo<AgentBridgeContextValue>(
+    () => ({
+      appId,
+      appName,
+      appUrl,
+      isReady,
+      iosShortcuts: shortcutOutcome.valid,
+      actions,
+      platform,
+      orderedChannels,
+      labels: mergedLabels,
+      diagnostics,
+      isDiagnosticsEnabled: enableDiagnostics,
+      isClipboardBridgeEnabled,
+      setClipboardBridgeEnabled,
+      activeBanner,
+      dismissBanner,
+      hasDeferredEnvelope,
+      pasteFromClipboard,
+      flushDeferredEnvelopes,
+      runSampleAction,
+      getChannelPrompt,
+    }),
+    [
+      actions,
+      activeBanner,
+      appId,
+      appName,
+      appUrl,
+      diagnostics,
+      dismissBanner,
+      enableDiagnostics,
+      flushDeferredEnvelopes,
+      getChannelPrompt,
+      hasDeferredEnvelope,
+      isClipboardBridgeEnabled,
+      isReady,
+      mergedLabels,
+      orderedChannels,
+      pasteFromClipboard,
+      platform,
+      runSampleAction,
+      setClipboardBridgeEnabled,
+      shortcutOutcome.valid,
+    ]
+  );
+
+  return <AgentBridgeContext.Provider value={contextValue}>{children}</AgentBridgeContext.Provider>;
+}
