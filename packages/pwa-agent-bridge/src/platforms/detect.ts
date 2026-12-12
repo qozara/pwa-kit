@@ -1,5 +1,5 @@
-import type { AgentChannelId, AgentPlatformInfo, AgentPlatformKind } from './types.js';
-import { isWebMcpSupported } from './webmcp.js';
+import type { AgentChannelId, AgentPlatformInfo, AgentPlatformKind } from '../types/platform.js';
+import { isWebMcpSupported } from './webmcp/webmcp-adapter.js';
 
 export function detectAgentPlatform(): AgentPlatformInfo {
   if (typeof navigator === 'undefined') {
@@ -8,16 +8,21 @@ export function detectAgentPlatform(): AgentPlatformInfo {
       isStandalone: false,
       isIos: false,
       isAndroid: false,
+      isMacOs: false,
       supportsWebMcp: false,
+      supportsClipboardRead: false,
+      supportsClipboardWrite: false,
     };
   }
 
   const ua = navigator.userAgent || '';
   const isIosDevice =
     /iPad|iPhone|iPod/i.test(ua) ||
-    (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1);
+    (/Macintosh/i.test(ua) &&
+      typeof navigator.maxTouchPoints === 'number' &&
+      navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
-  const isMac = !isIosDevice && /Macintosh|Mac OS X/i.test(ua);
+  const isMacOs = !isIosDevice && /Macintosh|Mac OS X/i.test(ua);
 
   const navStandalone = Boolean((navigator as unknown as { standalone?: boolean }).standalone);
   const mediaStandalone =
@@ -31,7 +36,7 @@ export function detectAgentPlatform(): AgentPlatformInfo {
     kind = isStandalone ? 'ios-standalone' : 'ios-browser';
   } else if (isAndroid) {
     kind = isStandalone ? 'android-standalone' : 'android-browser';
-  } else if (isMac) {
+  } else if (isMacOs) {
     kind = 'macos';
   }
 
@@ -40,12 +45,15 @@ export function detectAgentPlatform(): AgentPlatformInfo {
     isStandalone,
     isIos: isIosDevice,
     isAndroid,
+    isMacOs,
     supportsWebMcp: isWebMcpSupported(),
+    supportsClipboardRead: typeof navigator.clipboard?.readText === 'function',
+    supportsClipboardWrite: typeof navigator.clipboard?.writeText === 'function',
   };
 }
 
 export function getOrderedAgentChannels(platform: AgentPlatformInfo): AgentChannelId[] {
-  if (platform.isIos || platform.kind === 'macos') {
+  if (platform.isIos || platform.isMacOs) {
     return ['apple_shortcuts', 'chatgpt_claude', 'gemini', 'webmcp'];
   }
   if (platform.isAndroid) {

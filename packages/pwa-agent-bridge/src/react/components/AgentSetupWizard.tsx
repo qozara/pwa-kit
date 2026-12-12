@@ -1,6 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useAgentBridge } from '../react.js';
-import type { AgentBridgeLabels, AgentChannelId } from '../types.js';
+import { extractErrorMessage } from '../../diagnostics/errors.js';
+import { mergeAgentBridgeLabels } from '../../i18n/index.js';
+import type { AgentBridgeLabels, DeepPartial } from '../../types/i18n.js';
+import type { AgentChannelId } from '../../types/platform.js';
+import { useAgentBridge } from '../hooks.js';
+import { AndroidGeminiPanel } from './panels/AndroidGeminiPanel.js';
+import { ChatAssistantsPanel } from './panels/ChatAssistantsPanel.js';
+import { DiagnosticsDrawer } from './panels/DiagnosticsDrawer.js';
+import { IosShortcutsPanel } from './panels/IosShortcutsPanel.js';
+import { WebMcpPanel } from './panels/WebMcpPanel.js';
 
 export interface AgentSetupWizardClassNames {
   root?: string;
@@ -18,8 +26,14 @@ export interface AgentSetupWizardClassNames {
 }
 
 export interface AgentSetupWizardProps {
-  labels?: Partial<AgentBridgeLabels>;
+  labels?: DeepPartial<AgentBridgeLabels>;
   classNames?: AgentSetupWizardClassNames;
+  /** Only show channels included in this list (in platform-recommended order). Defaults to all 4 channels. */
+  enabledChannels?: readonly AgentChannelId[];
+  /** Custom footer slots per channel tab for app-specific extensions. */
+  channelFooterSlots?: Partial<Record<AgentChannelId, React.ReactNode>>;
+  /** Shows the collapsible Diagnostics & Recent Activity drawer when provider diagnostics are enabled. Defaults to false. */
+  showDiagnostics?: boolean;
   defaultSelfTestExpanded?: boolean;
   onSampleTriggered?: () => void;
   testIds?: {
@@ -32,53 +46,74 @@ export interface AgentSetupWizardProps {
   };
 }
 
-export function sanitizeIosShortcutUrl(rawUrl?: string): string | null {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
+function selectElementText(el: HTMLElement | null): void {
+  if (!el || typeof window === 'undefined' || typeof document === 'undefined') return;
   try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'shortcuts:') {
-      return parsed.toString();
-    }
-    return null;
+    const selection = window.getSelection();
+    if (!selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    selection.removeAllRanges();
+    selection.addRange(range);
   } catch {
-    return null;
+    // Non-DOM environments may omit Selection API
   }
 }
 
 export function AgentSetupWizard({
   labels: propLabels,
   classNames,
+  enabledChannels,
+  channelFooterSlots,
+  showDiagnostics = false,
   defaultSelfTestExpanded = false,
   onSampleTriggered,
   testIds,
 }: AgentSetupWizardProps) {
   const {
     actions,
-    iosShortcutUrl,
+    iosShortcuts,
     platform,
     orderedChannels,
     labels: ctxLabels,
+    diagnostics,
+    isDiagnosticsEnabled,
     isClipboardBridgeEnabled,
     setClipboardBridgeEnabled,
     runSampleAction,
     getChannelPrompt,
   } = useAgentBridge();
 
-  const labels: AgentBridgeLabels = { ...ctxLabels, ...propLabels };
-  const safeShortcutUrl = useMemo(
-    () => sanitizeIosShortcutUrl(iosShortcutUrl),
-    [iosShortcutUrl]
+  const labels = useMemo(
+    () => mergeAgentBridgeLabels(ctxLabels, propLabels),
+    [ctxLabels, propLabels]
   );
 
+  const visibleChannels = useMemo(() => {
+    if (!enabledChannels || enabledChannels.length === 0) {
+      return orderedChannels;
+    }
+    const allowed = new Set(enabledChannels);
+    const filtered = orderedChannels.filter((ch) => allowed.has(ch));
+    return filtered.length > 0 ? filtered : orderedChannels;
+  }, [enabledChannels, orderedChannels]);
+
   const [selectedChannel, setSelectedChannel] = useState<AgentChannelId>(
-    () => orderedChannels[0] ?? 'chatgpt_claude'
+    () => visibleChannels[0] ?? 'chatgpt_claude'
   );
   const [copiedChannel, setCopiedChannel] = useState<AgentChannelId | null>(null);
+  const [copyFallbackMessage, setCopyFallbackMessage] = useState<string | null>(null);
   const [isSelfTestExpanded, setIsSelfTestExpanded] = useState(defaultSelfTestExpanded);
+
+  const promptPreRef = useRef<HTMLPreElement | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    if (!visibleChannels.includes(selectedChannel) && visibleChannels[0]) {
+      setSelectedChannel(visibleChannels[0]);
+    }
+  }, [selectedChannel, visibleChannels]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -93,33 +128,43 @@ export function AgentSetupWizard({
   const getChannelTitle = (id: AgentChannelId): string => {
     switch (id) {
       case 'apple_shortcuts':
-        return labels.channelAppleTitle;
+        return labels.channels.appleTitle;
       case 'gemini':
-        return labels.channelGeminiTitle;
+        return labels.channels.geminiTitle;
       case 'chatgpt_claude':
-        return labels.channelChatTitle;
+        return labels.channels.chatTitle;
       case 'webmcp':
-        return labels.channelWebMcpTitle;
+        return labels.channels.webMcpTitle;
     }
   };
 
   const getChannelDesc = (id: AgentChannelId): string => {
     switch (id) {
       case 'apple_shortcuts':
-        return labels.channelAppleDesc;
+        return labels.channels.appleDesc;
       case 'gemini':
-        return labels.channelGeminiDesc;
+        return labels.channels.geminiDesc;
       case 'chatgpt_claude':
-        return labels.channelChatDesc;
+        return labels.channels.chatDesc;
       case 'webmcp':
-        return labels.channelWebMcpDesc;
+        return labels.channels.webMcpDesc;
     }
   };
 
   const handleCopyPrompt = async (channel: Exclude<AgentChannelId, 'webmcp'>) => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    setCopyFallbackMessage(null);
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') {
+      diagnostics.emit({
+        level: 'warn',
+        code: 'CLIPBOARD_WRITE_FAILED',
+        message: 'Clipboard writeText is unavailable when copying channel prompt',
+        details: { channel },
+      });
+      selectElementText(promptPreRef.current);
+      setCopyFallbackMessage(labels.common.copyFailedFallbackHint);
       return;
     }
+
     const prompt = getChannelPrompt(channel);
     try {
       await navigator.clipboard.writeText(prompt);
@@ -133,8 +178,17 @@ export function AgentSetupWizard({
           setCopiedChannel(null);
         }
       }, 2200);
-    } catch {
-      // Ignore clipboard write rejection
+    } catch (err) {
+      diagnostics.emit({
+        level: 'warn',
+        code: 'CLIPBOARD_WRITE_FAILED',
+        message: `Failed to copy channel prompt to clipboard: ${extractErrorMessage(err, 'write rejected')}`,
+        details: { channel },
+        cause: err,
+      });
+      if (!isMountedRef.current) return;
+      selectElementText(promptPreRef.current);
+      setCopyFallbackMessage(labels.common.copyFailedFallbackHint);
     }
   };
 
@@ -145,8 +199,7 @@ export function AgentSetupWizard({
     }
   };
 
-  const activePrompt =
-    selectedChannel === 'webmcp' ? null : getChannelPrompt(selectedChannel);
+  const activePrompt = selectedChannel === 'webmcp' ? null : getChannelPrompt(selectedChannel);
 
   return (
     <div
@@ -154,17 +207,21 @@ export function AgentSetupWizard({
       className={classNames?.root ?? 'space-y-4 text-sm'}
     >
       <div className={classNames?.header ?? 'space-y-1'}>
-        <h3 className={classNames?.title ?? 'text-base font-semibold'}>{labels.wizardTitle}</h3>
-        <p className={classNames?.subtitle ?? 'text-xs opacity-80'}>{labels.wizardSubtitle}</p>
+        <h3 className={classNames?.title ?? 'text-base font-semibold'}>
+          {labels.common.wizardTitle}
+        </h3>
+        <p className={classNames?.subtitle ?? 'text-xs opacity-80'}>
+          {labels.common.wizardSubtitle}
+        </p>
       </div>
 
       {/* OS-Ordered Channel Selector */}
       <div
         role="tablist"
-        aria-label={labels.wizardTitle}
+        aria-label={labels.common.wizardTitle}
         className={classNames?.tabList ?? 'grid grid-cols-2 gap-2'}
       >
-        {orderedChannels.map((ch, idx) => {
+        {visibleChannels.map((ch, idx) => {
           const isSelected = ch === selectedChannel;
           return (
             <button
@@ -173,7 +230,10 @@ export function AgentSetupWizard({
               role="tab"
               aria-selected={isSelected}
               data-testid={`agent-wizard-tab-${ch}`}
-              onClick={() => setSelectedChannel(ch)}
+              onClick={() => {
+                setSelectedChannel(ch);
+                setCopyFallbackMessage(null);
+              }}
               className={
                 isSelected
                   ? (classNames?.tabActive ??
@@ -184,7 +244,7 @@ export function AgentSetupWizard({
             >
               {idx === 0 && (
                 <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-400">
-                  {labels.recommendedBadge}
+                  {labels.common.recommendedBadge}
                 </span>
               )}
               <span className="text-xs font-semibold">{getChannelTitle(ch)}</span>
@@ -204,109 +264,76 @@ export function AgentSetupWizard({
         <p className="text-xs opacity-85">{getChannelDesc(selectedChannel)}</p>
 
         {selectedChannel === 'apple_shortcuts' && (
-          <div className="space-y-3">
-            {platform.kind === 'ios-browser' && (
-              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-300">
-                {labels.iosInstallPwaNotice}
-              </div>
-            )}
-
-            {safeShortcutUrl && (
-              <a
-                href={safeShortcutUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid={testIds?.iosShortcutLink ?? 'agent-wizard-ios-shortcut-link'}
-                className={
-                  classNames?.primaryButton ??
-                  'inline-flex w-full items-center justify-center rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400'
-                }
-              >
-                {labels.iosInstallShortcutBtn}
-              </a>
-            )}
-
-            <div className="space-y-1 text-xs opacity-90">
-              <div className="font-semibold">{labels.iosManualStepsTitle}</div>
-              <p>{labels.iosStep1}</p>
-              <p>{labels.iosStep2}</p>
-              <p>{labels.iosStep3}</p>
-            </div>
-
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-current/15 p-2.5">
-              <input
-                type="checkbox"
-                data-testid={testIds?.clipboardToggle ?? 'agent-wizard-clipboard-toggle'}
-                checked={isClipboardBridgeEnabled}
-                onChange={(e) => setClipboardBridgeEnabled(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span className="space-y-0.5 text-xs">
-                <span className="block font-semibold">{labels.iosClipboardToggleLabel}</span>
-                <span className="block opacity-75">{labels.iosClipboardToggleHint}</span>
-              </span>
-            </label>
-          </div>
+          <IosShortcutsPanel
+            labels={labels}
+            platform={platform}
+            shortcuts={iosShortcuts}
+            isClipboardBridgeEnabled={isClipboardBridgeEnabled}
+            onToggleClipboardBridge={setClipboardBridgeEnabled}
+            primaryButtonClassName={classNames?.primaryButton}
+            shortcutLinkTestId={testIds?.iosShortcutLink}
+            clipboardToggleTestId={testIds?.clipboardToggle}
+            footerSlot={channelFooterSlots?.apple_shortcuts}
+          />
         )}
 
         {selectedChannel === 'gemini' && (
-          <div className="space-y-1 text-xs opacity-90">
-            <div className="font-semibold">{labels.androidHowItWorksTitle}</div>
-            <p>{labels.androidStep1}</p>
-            <p>{labels.androidStep2}</p>
-          </div>
+          <AndroidGeminiPanel
+            labels={labels}
+            platform={platform}
+            footerSlot={channelFooterSlots?.gemini}
+          />
         )}
 
         {selectedChannel === 'chatgpt_claude' && (
-          <div className="space-y-1 text-xs opacity-90">
-            <div className="font-semibold">{labels.chatHowItWorksTitle}</div>
-            <p>{labels.chatStep1}</p>
-            <p>{labels.chatStep2}</p>
-          </div>
+          <ChatAssistantsPanel labels={labels} footerSlot={channelFooterSlots?.chatgpt_claude} />
         )}
 
         {selectedChannel === 'webmcp' && (
-          <div className="space-y-2 text-xs">
-            {platform.supportsWebMcp ? (
-              <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-400">
-                ✓ {labels.webMcpActiveBadge}
-              </div>
-            ) : (
-              <p className="opacity-80">{labels.webMcpInactiveHint}</p>
-            )}
-            <div>
-              <div className="mb-1 font-semibold">{labels.registeredActionsLabel}:</div>
-              <ul className="list-inside list-disc space-y-0.5 opacity-85">
-                {actions.map((a) => (
-                  <li key={a.name}>
-                    <code>{a.name}</code> — {a.title}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+          <WebMcpPanel
+            labels={labels}
+            platform={platform}
+            actions={actions}
+            footerSlot={channelFooterSlots?.webmcp}
+          />
         )}
 
         {activePrompt !== null && (
           <div className="space-y-2">
             <pre
+              ref={promptPreRef}
               className={
                 classNames?.promptPreview ??
-                'max-h-36 overflow-auto rounded-lg border border-current/15 bg-black/30 p-2.5 text-[11px] leading-relaxed'
+                'max-h-36 overflow-auto rounded-lg border border-current/15 bg-black/30 p-2.5 text-[11px] leading-relaxed select-all'
               }
             >
               {activePrompt}
             </pre>
+
+            {copyFallbackMessage && (
+              <p
+                role="status"
+                data-testid="agent-wizard-copy-fallback"
+                className="text-xs text-amber-400"
+              >
+                {copyFallbackMessage}
+              </p>
+            )}
+
             <button
               type="button"
               data-testid={testIds?.copyPromptBtn ?? 'agent-wizard-copy-prompt-btn'}
-              onClick={() => void handleCopyPrompt(selectedChannel as Exclude<AgentChannelId, 'webmcp'>)}
+              onClick={() =>
+                void handleCopyPrompt(selectedChannel as Exclude<AgentChannelId, 'webmcp'>)
+              }
               className={
                 classNames?.secondaryButton ??
                 'inline-flex w-full items-center justify-center rounded-lg border border-current/25 px-3 py-2 text-xs font-semibold transition hover:bg-current/10'
               }
             >
-              {copiedChannel === selectedChannel ? labels.copiedPromptBtn : labels.copyPromptBtn}
+              {copiedChannel === selectedChannel
+                ? labels.common.copiedPromptBtn
+                : labels.common.copyPromptBtn}
             </button>
           </div>
         )}
@@ -326,13 +353,13 @@ export function AgentSetupWizard({
             onClick={() => setIsSelfTestExpanded((prev) => !prev)}
             className="flex w-full items-center justify-between font-semibold"
           >
-            <span>{labels.selfTestSectionTitle}</span>
+            <span>{labels.common.selfTestSectionTitle}</span>
             <span aria-hidden="true">{isSelfTestExpanded ? '▾' : '▸'}</span>
           </button>
 
           {isSelfTestExpanded && (
             <div className="mt-2 space-y-2">
-              <p className="opacity-80">{labels.selfTestSectionDesc}</p>
+              <p className="opacity-80">{labels.common.selfTestSectionDesc}</p>
               <button
                 type="button"
                 data-testid={testIds?.selfTestBtn ?? 'agent-wizard-self-test-btn'}
@@ -342,11 +369,20 @@ export function AgentSetupWizard({
                   'inline-flex items-center justify-center rounded-lg border border-current/25 px-3 py-1.5 text-xs font-semibold transition hover:bg-current/10'
                 }
               >
-                ⚡ {labels.selfTestRunBtn}
+                ⚡ {labels.common.selfTestRunBtn}
               </button>
             </div>
           )}
         </div>
+      )}
+
+      {/* Gated On-Device Debug Diagnostics Drawer (Zero overhead when off) */}
+      {showDiagnostics && isDiagnosticsEnabled && (
+        <DiagnosticsDrawer
+          labels={labels}
+          boxClassName={classNames?.selfTestBox}
+          secondaryButtonClassName={classNames?.secondaryButton}
+        />
       )}
     </div>
   );
