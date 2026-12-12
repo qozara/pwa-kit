@@ -106,11 +106,22 @@ export class AgentDiagnosticsCollector {
     }
 
     if (this.useConsoleFallback && typeof console !== 'undefined') {
-      const prefix = `[qozara:agent-bridge] [${event.code}]`;
       if (event.level === 'error') {
-        console.error(prefix, event.message, event.details ?? '', params.cause ?? '');
+        console.error(
+          '[qozara:agent-bridge] [%s] %s',
+          event.code,
+          event.message,
+          event.details ?? '',
+          params.cause ?? ''
+        );
       } else if (event.level === 'warn') {
-        console.warn(prefix, event.message, event.details ?? '', params.cause ?? '');
+        console.warn(
+          '[qozara:agent-bridge] [%s] %s',
+          event.code,
+          event.message,
+          event.details ?? '',
+          params.cause ?? ''
+        );
       }
     }
   }
