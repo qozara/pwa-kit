@@ -10,9 +10,9 @@ import {
   getAndroidCapabilities,
   getIosCapabilities,
   getOrderedAgentChannels,
+  inspectIosShortcutUrl,
   readClipboardTextSafely,
   registerWebMcpTools,
-  sanitizeIosShortcuts,
   sanitizeIosShortcutUrl,
   type AgentActionDescriptor,
 } from '@qozara/pwa-agent-bridge';
@@ -65,46 +65,37 @@ describe('@qozara/pwa-agent-bridge isolated iOS, Android, prompt, and WebMCP ada
     expect(getOrderedAgentChannels(androidBrowser)[0]).toBe('gemini');
   });
 
-  it('filters unsafe iOS Shortcut presets and logs UNSAFE_SHORTCUT_URL warnings', () => {
+  it('validates a single iOS Shortcut URL and logs UNSAFE_SHORTCUT_URL warnings', () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
 
     expect(sanitizeIosShortcutUrl('javascript:alert(1)', collector)).toBeNull();
     expect(sanitizeIosShortcutUrl('http://insecure.example.com/s', collector)).toBeNull();
-
-    const sanitized = sanitizeIosShortcuts(
-      [
-        {
-          id: 'bad',
-          title: 'Bad',
-          url: 'data:text/html,<script>alert(1)</script>',
-        },
-        {
-          id: 'icloud-main',
-          title: 'Quick Add via Siri',
-          url: 'https://www.icloud.com/shortcuts/abc123',
-          siriPhraseHint: 'Hey Siri, add task to Quodo',
-        },
-        {
-          id: 'shortcuts-deep',
-          title: 'Open Shortcut',
-          url: 'shortcuts://run-shortcut?name=Quodo',
-        },
-      ],
-      collector
-    );
-
-    expect(sanitized).toHaveLength(2);
-    expect(sanitized.map((s) => s.id)).toEqual(['icloud-main', 'shortcuts-deep']);
+    expect(inspectIosShortcutUrl('data:text/html,<script>alert(1)</script>')).toEqual({
+      validUrl: null,
+      rejectedReason: 'unsupported_protocol',
+      protocol: 'data:',
+    });
+    expect(inspectIosShortcutUrl('not a valid url')).toEqual({
+      validUrl: null,
+      rejectedReason: 'malformed_url',
+    });
+    expect(inspectIosShortcutUrl('   ')).toEqual({ validUrl: null });
+    expect(
+      inspectIosShortcutUrl('https://www.icloud.com/shortcuts/abc123')
+    ).toEqual({ validUrl: 'https://www.icloud.com/shortcuts/abc123' });
+    expect(inspectIosShortcutUrl('shortcuts://run-shortcut?name=Quodo')).toEqual({
+      validUrl: 'shortcuts://run-shortcut?name=Quodo',
+    });
     expect(collector.getEvents().some((e) => e.code === 'UNSAFE_SHORTCUT_URL')).toBe(true);
   });
 
   it('classifies clipboard DOMExceptions and logs clear failures instead of swallowing', async () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
 
     Object.defineProperty(navigator, 'clipboard', {
@@ -159,7 +150,7 @@ describe('@qozara/pwa-agent-bridge isolated iOS, Android, prompt, and WebMCP ada
   it('logs WebMCP registration & cleanup errors cleanly', () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
     (document as unknown as Record<string, unknown>).modelContext = {
       registerTool: vi.fn(() => {

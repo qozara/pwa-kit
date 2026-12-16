@@ -18,7 +18,7 @@ export interface AgentDiagnosticsCollectorOptions {
   captureHistory?: boolean;
   maxEntries?: number;
   logger?: AgentBridgeLogger;
-  useConsoleFallback?: boolean;
+  logToConsole?: boolean;
 }
 
 export interface EmitDiagnosticParams {
@@ -34,7 +34,7 @@ export class AgentDiagnosticsCollector {
   private captureHistory: boolean;
   private readonly maxEntries: number;
   private logger?: AgentBridgeLogger;
-  private readonly useConsoleFallback: boolean;
+  private readonly logToConsole: boolean;
   private buffer: AgentDiagnosticEvent[] = [];
   private seq = 0;
   private readonly listeners = new Set<() => void>();
@@ -43,7 +43,7 @@ export class AgentDiagnosticsCollector {
     this.captureHistory = Boolean(options.captureHistory);
     this.maxEntries = Math.max(1, options.maxEntries ?? DEFAULT_DIAGNOSTICS_MAX_ENTRIES);
     this.logger = options.logger;
-    this.useConsoleFallback = options.useConsoleFallback ?? true;
+    this.logToConsole = options.logToConsole ?? true;
   }
 
   setCaptureHistory(enabled: boolean): void {
@@ -66,7 +66,7 @@ export class AgentDiagnosticsCollector {
     return (
       this.captureHistory ||
       Boolean(this.logger) ||
-      (this.useConsoleFallback && (level === 'warn' || level === 'error'))
+      (this.logToConsole && (level === 'warn' || level === 'error'))
     );
   }
 
@@ -98,14 +98,13 @@ export class AgentDiagnosticsCollector {
       try {
         this.logger(event, params.cause);
       } catch (loggerErr) {
-        if (this.useConsoleFallback && typeof console !== 'undefined') {
+        if (this.logToConsole && typeof console !== 'undefined') {
           console.error('[qozara:agent-bridge] Custom logger threw an exception:', loggerErr);
         }
       }
-      return;
     }
 
-    if (this.useConsoleFallback && typeof console !== 'undefined') {
+    if (this.logToConsole && typeof console !== 'undefined') {
       if (event.level === 'error') {
         console.error(
           '[qozara:agent-bridge] [%s] %s',

@@ -40,7 +40,6 @@ export interface AgentSetupWizardProps {
     root?: string;
     iosShortcutLink?: string;
     copyPromptBtn?: string;
-    clipboardToggle?: string;
     selfTestToggle?: string;
     selfTestBtn?: string;
   };
@@ -72,14 +71,12 @@ export function AgentSetupWizard({
 }: AgentSetupWizardProps) {
   const {
     actions,
-    iosShortcuts,
+    iosShortcutUrl,
     platform,
     orderedChannels,
     labels: ctxLabels,
     diagnostics,
     isDiagnosticsEnabled,
-    isClipboardBridgeEnabled,
-    setClipboardBridgeEnabled,
     runSampleAction,
     getChannelPrompt,
   } = useAgentBridge();
@@ -199,7 +196,11 @@ export function AgentSetupWizard({
     }
   };
 
-  const activePrompt = selectedChannel === 'webmcp' ? null : getChannelPrompt(selectedChannel);
+  const activePrompt =
+    selectedChannel === 'webmcp' ||
+    (selectedChannel === 'apple_shortcuts' && iosShortcutUrl !== null)
+      ? null
+      : getChannelPrompt(selectedChannel);
 
   return (
     <div
@@ -267,12 +268,9 @@ export function AgentSetupWizard({
           <IosShortcutsPanel
             labels={labels}
             platform={platform}
-            shortcuts={iosShortcuts}
-            isClipboardBridgeEnabled={isClipboardBridgeEnabled}
-            onToggleClipboardBridge={setClipboardBridgeEnabled}
+            iosShortcutUrl={iosShortcutUrl}
             primaryButtonClassName={classNames?.primaryButton}
             shortcutLinkTestId={testIds?.iosShortcutLink}
-            clipboardToggleTestId={testIds?.clipboardToggle}
             footerSlot={channelFooterSlots?.apple_shortcuts}
           />
         )}

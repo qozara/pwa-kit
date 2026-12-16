@@ -33,18 +33,16 @@ export const AGENT_BRIDGE_ES: AgentBridgeLabels = {
   ios: {
     installPwaNotice:
       'Consejo: En iPhone/iPad, toca Compartir -> Agregar a inicio primero para usar el almacenamiento aislado de la app.',
+    shortcutReadyDesc:
+      'Instala el Atajo de Apple firmado aquí abajo. Pídele cualquier acción a Siri o Apple Intelligence y esta app se abrirá leyendo el comando automáticamente desde el portapapeles.',
     installShortcutBtn: 'Instalar Atajo Firmado de Apple',
-    siriPhrasePrefix: 'Frase de voz para Siri:',
     manualStepsTitle: 'Configuración en Atajos de Apple (3 Pasos)',
     step1:
       '1. Copia el prompt inferior y agrega "Solicitar entrada" + "Usar modelo" en la app Atajos.',
     step2:
       '2. Agrega "Copiar al portapapeles" seguido de "Abrir app" seleccionando esta app en tu pantalla de inicio.',
     step3:
-      '3. Activa el botón Pegar abajo para revisar comandos entrantes sin avisos molestos de iOS.',
-    clipboardToggleLabel: 'Mostrar botón Pegar desde Agente',
-    clipboardToggleHint:
-      'Lee el portapapeles solo cuando tocas el botón, evitando avisos automáticos de iOS.',
+      '3. Al abrir o volver a esta app, leerá automáticamente el comando JSON desde el portapapeles para revisarlo.',
   },
   android: {
     installWebApkNotice:
@@ -69,7 +67,6 @@ export const AGENT_BRIDGE_ES: AgentBridgeLabels = {
     registeredActionsLabel: 'Acciones Locales Registradas',
   },
   paste: {
-    buttonLabel: 'Pegar Comando IA',
     emptyFeedback: 'El portapapeles está vacío.',
     invalidFeedback: 'No se encontró un comando de IA válido en el portapapeles.',
     deniedFeedback: 'Se denegó el acceso al portapapeles.',
