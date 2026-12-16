@@ -8,7 +8,6 @@ import {
   AGENT_BRIDGE_LOCALES,
   AgentBridgeProvider,
   AgentIngressBanner,
-  AgentPasteButton,
   AgentSetupWizard,
   defineAgentAction,
   encodeAgentUrlHash,
@@ -30,7 +29,7 @@ function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   return keys.sort();
 }
 
-describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, and banners', () => {
+describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, and banners', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -141,7 +140,7 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
     expect(screen.queryByTestId('agent-ingress-banner')).toBeNull();
   });
 
-  it('handles iOS handoff banner, multiple iOS shortcuts, Android install hint, clipboard fallback, and gated DiagnosticsDrawer', async () => {
+  it('automatically reads clipboard JSON on mount, renders single iOS shortcut UX without manual steps/prompt, and gates DiagnosticsDrawer', async () => {
     const clipboardContents = encodeClipboardEnvelope({
       v: 1,
       appId: 'quodo',
@@ -149,10 +148,11 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
       action: 'complete_task',
       payload: { taskQuery: 'Buy milk' },
     });
+    const readTextMock = vi.fn(async () => clipboardContents);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: {
-        readText: vi.fn(async () => clipboardContents),
+        readText: readTextMock,
         writeText: vi.fn().mockRejectedValue(new Error('Clipboard blocked in WebView')),
       },
     });
@@ -178,48 +178,35 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
     ];
 
     window.history.replaceState({}, '', '/?qozara_handoff=1');
-    localStorage.setItem('qozara_agent_clipboard_enabled_quodo', 'true');
 
-    // First render with diagnostics OFF -> DiagnosticsDrawer must NOT render
+    // First render with diagnostics OFF -> DiagnosticsDrawer must NOT render; clipboard auto-read executes
     const { rerender } = render(
       <AgentBridgeProvider
         appId="quodo"
         appName="Quodo"
         actions={actions}
-        iosShortcuts={[
-          {
-            id: 'quick-add',
-            title: 'Quodo Quick Add',
-            url: 'https://www.icloud.com/shortcuts/11111111111111111111111111111111',
-            siriPhraseHint: 'Hey Siri, add task in Quodo',
-          },
-          {
-            id: 'complete-task',
-            title: 'Quodo Complete',
-            url: 'https://www.icloud.com/shortcuts/22222222222222222222222222222222',
-          },
-        ]}
+        iosShortcutUrl="https://www.icloud.com/shortcuts/11111111111111111111111111111111"
         enableDiagnostics={false}
       >
         <AgentIngressBanner />
-        <AgentPasteButton />
         <AgentSetupWizard showDiagnostics={true} defaultSelfTestExpanded />
       </AgentBridgeProvider>
     );
 
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
     expect(screen.queryByTestId('agent-wizard-diagnostics')).toBeNull();
     expect(screen.getByTestId('agent-ios-install-notice')).toBeDefined();
-    expect(screen.getByTestId('agent-ios-shortcut-card-quick-add')).toBeDefined();
-    expect(screen.getByTestId('agent-ios-shortcut-card-complete-task')).toBeDefined();
+    expect(screen.getByTestId('agent-ios-shortcut-ready-desc')).toBeDefined();
+    expect(
+      screen.getByTestId('agent-wizard-ios-shortcut-link').getAttribute('href')
+    ).toBe('https://www.icloud.com/shortcuts/11111111111111111111111111111111');
+    // Signed Shortcut URL hides manual steps and raw prompt copy block
+    expect(screen.queryByTestId('agent-ios-manual-steps')).toBeNull();
+    expect(screen.queryByTestId('agent-wizard-copy-prompt-btn')).toBeNull();
 
-    // Clicking Copy AI Instructions when clipboard write fails shows visible fallback hint
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fireEvent.click(screen.getByTestId('agent-wizard-copy-prompt-btn'));
-    const fallback = await screen.findByTestId('agent-wizard-copy-fallback');
-    expect(fallback).toBeDefined();
-    expect(warnSpy).toHaveBeenCalled();
-
-    // Now enable diagnostics and verify events populate inside DiagnosticsDrawer when expanded
+    // Without iosShortcutUrl, fallback manual steps and Copy Prompt are visible
     rerender(
       <AgentBridgeProvider
         appId="quodo"
@@ -228,15 +215,21 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
         enableDiagnostics={true}
       >
         <AgentIngressBanner />
-        <AgentPasteButton />
         <AgentSetupWizard showDiagnostics={true} defaultSelfTestExpanded />
       </AgentBridgeProvider>
     );
 
-    // Review handoff command via banner
-    fireEvent.click(screen.getByTestId('agent-handoff-paste-btn'));
+    expect(screen.getByTestId('agent-ios-manual-steps')).toBeDefined();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fireEvent.click(screen.getByTestId('agent-wizard-copy-prompt-btn'));
+    const fallback = await screen.findByTestId('agent-wizard-copy-fallback');
+    expect(fallback).toBeDefined();
+    expect(warnSpy).toHaveBeenCalled();
+
+    // Run Self-Test while enableDiagnostics=true to populate COMMAND_EXECUTED in diagnostics drawer
+    fireEvent.click(screen.getByTestId('agent-wizard-self-test-btn'));
     await waitFor(() => {
-      expect(executeSpy).toHaveBeenCalledTimes(1);
+      expect(executeSpy).toHaveBeenCalledTimes(2);
     });
 
     fireEvent.click(screen.getByTestId('agent-wizard-diagnostics-toggle'));
@@ -247,7 +240,91 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
     expect(screen.getByTestId('agent-wizard-diagnostics-empty')).toBeDefined();
   });
 
-  it('logs unsafe iosShortcuts post-render when DiagnosticsDrawer is expanded and surfaces deferred flush errors', async () => {
+  it('ignores plain and non-Qozara JSON clipboard text on focus/visibilitychange, respects debounce & autoReadClipboard=false, and surfaces banner on wrong-app clipboard payload', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let clipboardText = '{"name":"unrelated-json","count":42}';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: vi.fn(async () => clipboardText),
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    const executeSpy = vi.fn().mockResolvedValue(undefined);
+    const actions: AgentActionDescriptor[] = [
+      defineAgentAction({
+        name: 'add_tasks',
+        title: 'Add Tasks',
+        description: 'Add tasks',
+        inputSchema: { type: 'object', properties: {} },
+        execute: executeSpy,
+      }),
+    ];
+
+    render(
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions}>
+        <AgentIngressBanner />
+      </AgentBridgeProvider>
+    );
+
+    await waitFor(() => {
+      expect(navigator.clipboard.readText).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByTestId('agent-ingress-banner')).toBeNull();
+    expect(executeSpy).not.toHaveBeenCalled();
+
+    // Rapid focus within 400ms debounce is skipped
+    fireEvent(window, new Event('focus'));
+    expect(navigator.clipboard.readText).toHaveBeenCalledTimes(1);
+
+    // Advance past 400ms debounce; plain text via visibilitychange=hidden stays ignored, visible reads
+    await new Promise((r) => setTimeout(r, 420));
+    clipboardText = 'Just normal user copied text';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    expect(navigator.clipboard.readText).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => {
+      expect(navigator.clipboard.readText).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByTestId('agent-ingress-banner')).toBeNull();
+
+    // Advance past 400ms auto-read debounce and simulate focus with wrong-app Qozara envelope
+    await new Promise((r) => setTimeout(r, 420));
+    clipboardText = JSON.stringify({
+      v: 1,
+      appId: 'quozen',
+      cmdId: 'wrong-app-clip',
+      action: 'add_tasks',
+      payload: {},
+    });
+    fireEvent(window, new Event('focus'));
+
+    const errBanner = await screen.findByTestId('agent-ingress-banner');
+    expect(errBanner.getAttribute('data-banner-kind')).toBe('error');
+    expect(warnSpy).toHaveBeenCalled();
+
+    cleanup();
+    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockClear();
+    render(
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} autoReadClipboard={false}>
+        <AgentIngressBanner />
+      </AgentBridgeProvider>
+    );
+    fireEvent(window, new Event('focus'));
+    expect(navigator.clipboard.readText).not.toHaveBeenCalled();
+  });
+
+  it('logs unsafe iosShortcutUrl post-render when DiagnosticsDrawer is expanded and surfaces deferred flush errors', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -280,9 +357,7 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
         actions={actions}
         isReady={false}
         enableDiagnostics={true}
-        iosShortcuts={[
-          { id: 'unsafe-one', title: 'Bad', url: 'javascript:alert(1)' },
-        ]}
+        iosShortcutUrl="javascript:alert(1)"
         onDispatchResult={onDispatchResult}
       >
         <AgentIngressBanner />
@@ -301,9 +376,7 @@ describe('@qozara/pwa-agent-bridge v2 React provider, panels, diagnostics gate, 
         actions={actions}
         isReady={true}
         enableDiagnostics={true}
-        iosShortcuts={[
-          { id: 'unsafe-one', title: 'Bad', url: 'javascript:alert(1)' },
-        ]}
+        iosShortcutUrl="javascript:alert(1)"
         onDispatchResult={onDispatchResult}
       >
         <AgentIngressBanner />

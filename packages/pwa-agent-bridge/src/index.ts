@@ -58,10 +58,10 @@ export type { BuildAgentPromptConfig } from './platforms/prompts.js';
 
 export {
   getIosCapabilities,
+  inspectIosShortcutUrl,
   sanitizeIosShortcutUrl,
-  sanitizeIosShortcuts,
 } from './platforms/ios/ios-adapter.js';
-export type { IosCapabilities } from './platforms/ios/ios-adapter.js';
+export type { IosCapabilities, InspectIosShortcutResult } from './platforms/ios/ios-adapter.js';
 
 export { readClipboardTextSafely, clearClipboardBestEffort } from './platforms/ios/ios-clipboard.js';
 export type { ClipboardReadAttemptResult } from './platforms/ios/ios-clipboard.js';
@@ -114,13 +114,6 @@ export type {
   AgentIngressBannerProps,
 } from './react/components/AgentIngressBanner.js';
 
-export { AgentPasteButton } from './react/components/AgentPasteButton.js';
-export type {
-  AgentPasteButtonClassNames,
-  AgentPasteButtonVisibility,
-  AgentPasteButtonProps,
-} from './react/components/AgentPasteButton.js';
-
 // Types
 export type {
   JsonSchemaPrimitiveType,
@@ -137,8 +130,6 @@ export type {
   AgentChannelId,
   AgentPlatformKind,
   AgentPlatformInfo,
-  IosShortcutPreset,
-  SanitizedIosShortcutPreset,
   ClipboardImportResult,
 } from './types/platform.js';
 

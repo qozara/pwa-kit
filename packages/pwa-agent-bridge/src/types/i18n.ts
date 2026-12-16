@@ -27,14 +27,12 @@ export interface AgentBridgeLabels {
   };
   ios: {
     installPwaNotice: string;
+    shortcutReadyDesc: string;
     installShortcutBtn: string;
-    siriPhrasePrefix: string;
     manualStepsTitle: string;
     step1: string;
     step2: string;
     step3: string;
-    clipboardToggleLabel: string;
-    clipboardToggleHint: string;
   };
   android: {
     installWebApkNotice: string;
@@ -53,7 +51,6 @@ export interface AgentBridgeLabels {
     registeredActionsLabel: string;
   };
   paste: {
-    buttonLabel: string;
     emptyFeedback: string;
     invalidFeedback: string;
     deniedFeedback: string;

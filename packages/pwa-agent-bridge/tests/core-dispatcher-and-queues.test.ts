@@ -24,7 +24,7 @@ describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred q
   it('defers declaratively when isReady=false, flushes when ready, and deduplicates replay cmdIds', async () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
     const executeSpy = vi.fn().mockResolvedValue(undefined);
     const actions = [
@@ -99,7 +99,7 @@ describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred q
   it('falls back to in-memory storage cleanly without data loss when Web Storage throws QuotaExceeded', async () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
 
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -190,7 +190,7 @@ describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred q
   it('captures thrown action errors in diagnostics instead of swallowing them', async () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
     const actions = [
       defineAgentAction({

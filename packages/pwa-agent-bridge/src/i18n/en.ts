@@ -33,18 +33,16 @@ export const AGENT_BRIDGE_EN: AgentBridgeLabels = {
   ios: {
     installPwaNotice:
       'Tip: On iPhone/iPad, tap Share -> Add to Home Screen first so your local database persists in standalone mode.',
+    shortcutReadyDesc:
+      'Install the signed Apple Shortcut below. Speak or type any command to Siri / Apple Intelligence and this app will open and read it automatically from your clipboard.',
     installShortcutBtn: 'Install Signed Apple Shortcut',
-    siriPhrasePrefix: 'Siri voice phrase:',
     manualStepsTitle: 'Apple Shortcut Setup (3 Quick Steps)',
     step1:
       '1. Copy the Apple Intelligence prompt below and add "Ask for Input" + "Use Model" in the Shortcuts app.',
     step2:
       '2. Add "Copy to Clipboard" (passing Model Output) followed by "Open App" targeting this installed Home Screen app.',
     step3:
-      '3. Enable the 1-tap Paste button below to review incoming Shortcut commands without unsolicited iOS paste popups.',
-    clipboardToggleLabel: 'Show 1-tap Paste from Agent button',
-    clipboardToggleHint:
-      'Reads the clipboard only when you tap the button, avoiding unwanted iOS "Allow Paste" prompts.',
+      '3. When the app opens or regains focus, it automatically reads the command JSON from your clipboard and opens the review sheet.',
   },
   android: {
     installWebApkNotice:
@@ -69,7 +67,6 @@ export const AGENT_BRIDGE_EN: AgentBridgeLabels = {
     registeredActionsLabel: 'Registered Local Actions',
   },
   paste: {
-    buttonLabel: 'Paste AI Command',
     emptyFeedback: 'Clipboard is empty.',
     invalidFeedback: 'No valid AI command found on clipboard.',
     deniedFeedback: 'Clipboard access was declined.',

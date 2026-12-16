@@ -21,19 +21,6 @@ export interface AgentPlatformInfo {
   supportsClipboardWrite: boolean;
 }
 
-export interface IosShortcutPreset {
-  id: string;
-  title: string;
-  url: string;
-  description?: string;
-  siriPhraseHint?: string;
-  targetActions?: readonly string[];
-}
-
-export interface SanitizedIosShortcutPreset extends IosShortcutPreset {
-  sanitizedUrl: string;
-}
-
 export type ClipboardImportResult =
   | { status: 'executed'; action: string; cmdId: string }
   | { status: 'deferred'; action: string; cmdId: string; reason?: string }

@@ -7,8 +7,8 @@ import React, {
   useState,
 } from 'react';
 import { AgentCommandDispatcher } from '../core/dispatcher.js';
+import { extractAgentEnvelope } from '../core/extractor.js';
 import { scrubUrlIngress } from '../core/url-ingress.js';
-import { extractErrorMessage } from '../diagnostics/errors.js';
 import { AgentDiagnosticsCollector } from '../diagnostics/logger.js';
 import { AGENT_BRIDGE_EN, mergeAgentBridgeLabels } from '../i18n/index.js';
 import {
@@ -17,7 +17,7 @@ import {
   type AndroidShareParamNames,
 } from '../platforms/android/android-share.js';
 import { detectAgentPlatform, getOrderedAgentChannels } from '../platforms/detect.js';
-import { partitionIosShortcuts } from '../platforms/ios/ios-adapter.js';
+import { inspectIosShortcutUrl } from '../platforms/ios/ios-adapter.js';
 import { clearClipboardBestEffort, readClipboardTextSafely } from '../platforms/ios/ios-clipboard.js';
 import { buildAgentChannelPrompt } from '../platforms/prompts.js';
 import { registerWebMcpTools } from '../platforms/webmcp/webmcp-adapter.js';
@@ -27,8 +27,6 @@ import type {
   AgentChannelId,
   AgentPlatformInfo,
   ClipboardImportResult,
-  IosShortcutPreset,
-  SanitizedIosShortcutPreset,
 } from '../types/platform.js';
 import type {
   AgentActionDescriptor,
@@ -53,15 +51,14 @@ export interface AgentBridgeContextValue {
   appName: string;
   appUrl?: string;
   isReady: boolean;
-  iosShortcuts: readonly SanitizedIosShortcutPreset[];
+  iosShortcutUrl: string | null;
   actions: readonly AgentActionDescriptor[];
   platform: AgentPlatformInfo;
   orderedChannels: AgentChannelId[];
   labels: AgentBridgeLabels;
   diagnostics: AgentDiagnosticsCollector;
   isDiagnosticsEnabled: boolean;
-  isClipboardBridgeEnabled: boolean;
-  setClipboardBridgeEnabled: (enabled: boolean) => void;
+  autoReadClipboard: boolean;
   activeBanner: AgentIngressBannerState | null;
   dismissBanner: () => void;
   hasDeferredEnvelope: boolean;
@@ -77,10 +74,12 @@ export interface AgentBridgeProviderProps {
   appId: string;
   appName: string;
   appUrl?: string;
-  iosShortcuts?: readonly IosShortcutPreset[];
+  iosShortcutUrl?: string;
   actions: readonly AgentActionDescriptor[];
   /** Declarative readiness flag. Commands arriving while false are buffered and auto-flushed when true. */
   isReady?: boolean;
+  /** Automatically inspect the clipboard on mount, window focus, and visibilitychange. Defaults to true. */
+  autoReadClipboard?: boolean;
   promptOptions?: AgentPromptOptions;
   labels?: DeepPartial<AgentBridgeLabels>;
   shareParamNames?: Partial<AndroidShareParamNames>;
@@ -91,8 +90,12 @@ export interface AgentBridgeProviderProps {
   children: React.ReactNode;
 }
 
-function getClipboardPrefKey(appId: string): string {
-  return `qozara_agent_clipboard_enabled_${appId}`;
+function isLikelyQozaraClipboardCandidate(rawText: string): boolean {
+  return (
+    rawText.includes('QOZARA_CMD:') ||
+    rawText.includes('qozara_cmd=') ||
+    (rawText.includes('"appId"') && rawText.includes('"action"'))
+  );
 }
 
 function formatDispatchFailureBanner(
@@ -154,9 +157,10 @@ export function AgentBridgeProvider({
   appId,
   appName,
   appUrl,
-  iosShortcuts: rawIosShortcuts,
+  iosShortcutUrl: rawIosShortcutUrl,
   actions,
   isReady = true,
+  autoReadClipboard = true,
   promptOptions,
   labels: labelOverrides,
   shareParamNames,
@@ -216,43 +220,51 @@ export function AgentBridgeProvider({
   }, [diagnostics, logger]);
 
   // Pure sanitization in render phase; unsafe URL diagnostics emitted post-render in useEffect
-  const shortcutOutcome = useMemo(
-    () => partitionIosShortcuts(rawIosShortcuts),
-    [rawIosShortcuts]
+  const shortcutInspection = useMemo(
+    () => inspectIosShortcutUrl(rawIosShortcutUrl),
+    [rawIosShortcutUrl]
   );
 
   useEffect(() => {
-    for (const rej of shortcutOutcome.rejected) {
+    if (shortcutInspection.rejectedReason === 'unsupported_protocol') {
       diagnostics.emit({
         level: 'warn',
         code: 'UNSAFE_SHORTCUT_URL',
-        message: `Blocked unsafe iOS shortcut "${rej.id}" (${rej.reason})`,
+        message: `Blocked unsupported iOS shortcut URL protocol "${shortcutInspection.protocol}"`,
         details: {
-          shortcutId: rej.id,
-          reason: rej.reason,
-          ...(rej.protocol ? { protocol: rej.protocol } : {}),
+          reason: shortcutInspection.rejectedReason,
+          protocol: shortcutInspection.protocol ?? '',
         },
       });
+    } else if (shortcutInspection.rejectedReason === 'malformed_url') {
+      diagnostics.emit({
+        level: 'warn',
+        code: 'UNSAFE_SHORTCUT_URL',
+        message: 'Blocked malformed iOS shortcut URL',
+        details: { reason: shortcutInspection.rejectedReason },
+      });
     }
-  }, [diagnostics, shortcutOutcome.rejected]);
+  }, [
+    diagnostics,
+    rawIosShortcutUrl,
+    shortcutInspection.protocol,
+    shortcutInspection.rejectedReason,
+  ]);
 
   const titleParam = shareParamNames?.title ?? DEFAULT_ANDROID_SHARE_PARAMS.title;
   const textParam = shareParamNames?.text ?? DEFAULT_ANDROID_SHARE_PARAMS.text;
   const urlParam = shareParamNames?.url ?? DEFAULT_ANDROID_SHARE_PARAMS.url;
 
   const [platform, setPlatform] = useState<AgentPlatformInfo>(() => detectAgentPlatform());
-  const [isClipboardBridgeEnabled, setIsClipboardBridgeEnabledState] = useState<boolean>(() => {
-    if (typeof localStorage === 'undefined') return false;
-    try {
-      return localStorage.getItem(getClipboardPrefKey(appId)) === 'true';
-    } catch {
-      return false;
-    }
-  });
   const [activeBanner, setActiveBanner] = useState<AgentIngressBannerState | null>(null);
   const [hasDeferredEnvelope, setHasDeferredEnvelope] = useState<boolean>(() =>
     dispatcher.hasDeferred()
   );
+
+  const inFlightClipboardRef = useRef(false);
+  const lastClipboardAttemptAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const lastIgnoredClipboardTextRef = useRef<string | null>(null);
+  const hasWarnedAutoClipboardStatusRef = useRef<'unavailable' | 'permission_denied' | null>(null);
 
   useEffect(() => {
     setPlatform((prev) => {
@@ -269,29 +281,6 @@ export function AgentBridgeProvider({
       return next;
     });
   }, []);
-
-  const setClipboardBridgeEnabled = useCallback(
-    (enabled: boolean) => {
-      setIsClipboardBridgeEnabledState(enabled);
-      if (typeof localStorage !== 'undefined') {
-        try {
-          if (enabled) {
-            localStorage.setItem(getClipboardPrefKey(appId), 'true');
-          } else {
-            localStorage.removeItem(getClipboardPrefKey(appId));
-          }
-        } catch (err) {
-          diagnostics.emit({
-            level: 'warn',
-            code: 'STORAGE_FALLBACK_ACTIVE',
-            message: `Failed to persist clipboard preference: ${extractErrorMessage(err, 'storage error')}`,
-            cause: err,
-          });
-        }
-      }
-    },
-    [appId, diagnostics]
-  );
 
   const handleDispatchResult = useCallback(
     (result: AgentDispatchResult, surfaceBanner: boolean) => {
@@ -387,54 +376,145 @@ export function AgentBridgeProvider({
     return cleanupWebMcp;
   }, [actions, appId, diagnostics, dispatcher, handleDispatchResult]);
 
-  const pasteFromClipboard = useCallback(async (): Promise<ClipboardImportResult> => {
-    const readRes = await readClipboardTextSafely(diagnostics);
-    if (readRes.status === 'unavailable') {
-      return { status: 'unavailable', message: readRes.message };
-    }
-    if (readRes.status === 'permission_denied') {
-      return { status: 'permission_denied', message: readRes.message };
-    }
-    if (readRes.status === 'read_failed') {
-      return {
-        status: 'invalid',
-        code: 'CLIPBOARD_READ_FAILED',
-        message: readRes.message,
-      };
-    }
-    if (readRes.status === 'empty') {
-      return { status: 'empty' };
-    }
+  const inspectClipboardIngress = useCallback(
+    async (mode: 'auto' | 'manual'): Promise<ClipboardImportResult> => {
+      if (inFlightClipboardRef.current) {
+        return { status: 'empty' };
+      }
 
-    const result = await dispatcher.dispatchRawInput(readRes.text, 'clipboard');
-    handleDispatchResult(result, false);
+      const now = Date.now();
+      if (mode === 'auto' && now - lastClipboardAttemptAtRef.current < 400) {
+        return { status: 'empty' };
+      }
 
-    if (result.status === 'replayed') {
-      setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
-      return { status: 'replayed', cmdId: result.cmdId };
-    }
-    if (result.status === 'invalid') {
-      return {
-        status: 'invalid',
-        code: result.code,
-        message: result.message,
-        targetAppId: result.targetAppId,
-        validationErrors: result.validationErrors,
-      };
-    }
+      inFlightClipboardRef.current = true;
+      lastClipboardAttemptAtRef.current = now;
 
-    setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
-    void clearClipboardBestEffort(diagnostics);
-
-    return result.status === 'deferred'
-      ? {
-          status: 'deferred',
-          action: result.action,
-          cmdId: result.cmdId,
-          reason: result.reason,
+      try {
+        if (mode === 'auto' && hasWarnedAutoClipboardStatusRef.current === 'unavailable') {
+          return { status: 'empty' };
         }
-      : { status: 'executed', action: result.action, cmdId: result.cmdId };
-  }, [diagnostics, dispatcher, handleDispatchResult]);
+
+        const readDiagnostics =
+          mode === 'auto' && hasWarnedAutoClipboardStatusRef.current !== null
+            ? undefined
+            : diagnostics;
+        const readRes = await readClipboardTextSafely(readDiagnostics);
+        if (readRes.status === 'unavailable') {
+          if (mode === 'auto') {
+            hasWarnedAutoClipboardStatusRef.current = 'unavailable';
+          }
+          return { status: 'unavailable', message: readRes.message };
+        }
+        if (readRes.status === 'permission_denied') {
+          if (mode === 'auto') {
+            hasWarnedAutoClipboardStatusRef.current = 'permission_denied';
+          }
+          return { status: 'permission_denied', message: readRes.message };
+        }
+        hasWarnedAutoClipboardStatusRef.current = null;
+
+        if (readRes.status === 'read_failed') {
+          return {
+            status: 'invalid',
+            code: 'CLIPBOARD_READ_FAILED',
+            message: readRes.message,
+          };
+        }
+        if (readRes.status === 'empty') {
+          lastIgnoredClipboardTextRef.current = null;
+          return { status: 'empty' };
+        }
+
+        if (mode === 'auto' && lastIgnoredClipboardTextRef.current === readRes.text) {
+          return { status: 'empty' };
+        }
+
+        const extracted = extractAgentEnvelope(readRes.text, appId);
+        if (
+          !extracted.ok &&
+          mode === 'auto' &&
+          (extracted.code === 'ENVELOPE_NOT_FOUND' ||
+            !isLikelyQozaraClipboardCandidate(readRes.text))
+        ) {
+          lastIgnoredClipboardTextRef.current = readRes.text;
+          return { status: 'empty' };
+        }
+
+        const result = extracted.ok
+          ? await dispatcher.dispatchEnvelope(extracted.envelope, 'clipboard', false)
+          : await dispatcher.dispatchRawInput(readRes.text, 'clipboard');
+
+        handleDispatchResult(result, mode === 'auto' && result.status === 'invalid');
+
+        if (result.status === 'replayed') {
+          lastIgnoredClipboardTextRef.current = readRes.text;
+          setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
+          return { status: 'replayed', cmdId: result.cmdId };
+        }
+        if (result.status === 'invalid') {
+          if (mode === 'auto') {
+            lastIgnoredClipboardTextRef.current = readRes.text;
+          }
+          return {
+            status: 'invalid',
+            code: result.code,
+            message: result.message,
+            targetAppId: result.targetAppId,
+            validationErrors: result.validationErrors,
+          };
+        }
+
+        lastIgnoredClipboardTextRef.current = null;
+        setActiveBanner((prev) => (prev?.kind === 'handoff' ? null : prev));
+        void clearClipboardBestEffort(diagnostics);
+
+        return result.status === 'deferred'
+          ? {
+              status: 'deferred',
+              action: result.action,
+              cmdId: result.cmdId,
+              reason: result.reason,
+            }
+          : { status: 'executed', action: result.action, cmdId: result.cmdId };
+      } finally {
+        inFlightClipboardRef.current = false;
+      }
+    },
+    [appId, diagnostics, dispatcher, handleDispatchResult]
+  );
+
+  const pasteFromClipboard = useCallback(
+    (): Promise<ClipboardImportResult> => inspectClipboardIngress('manual'),
+    [inspectClipboardIngress]
+  );
+
+  useEffect(() => {
+    if (!autoReadClipboard) return;
+
+    void inspectClipboardIngress('auto');
+
+    if (typeof window === 'undefined') return;
+    const onFocus = () => {
+      void inspectClipboardIngress('auto');
+    };
+    const onVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void inspectClipboardIngress('auto');
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      }
+    };
+  }, [autoReadClipboard, inspectClipboardIngress]);
 
   const runSampleAction = useCallback(
     async (actionName?: string): Promise<boolean> => {
@@ -484,15 +564,14 @@ export function AgentBridgeProvider({
       appName,
       appUrl,
       isReady,
-      iosShortcuts: shortcutOutcome.valid,
+      iosShortcutUrl: shortcutInspection.validUrl,
       actions,
       platform,
       orderedChannels,
       labels: mergedLabels,
       diagnostics,
       isDiagnosticsEnabled: enableDiagnostics,
-      isClipboardBridgeEnabled,
-      setClipboardBridgeEnabled,
+      autoReadClipboard,
       activeBanner,
       dismissBanner,
       hasDeferredEnvelope,
@@ -507,21 +586,20 @@ export function AgentBridgeProvider({
       appId,
       appName,
       appUrl,
+      autoReadClipboard,
       diagnostics,
       dismissBanner,
       enableDiagnostics,
       flushDeferredEnvelopes,
       getChannelPrompt,
       hasDeferredEnvelope,
-      isClipboardBridgeEnabled,
       isReady,
       mergedLabels,
       orderedChannels,
       pasteFromClipboard,
       platform,
       runSampleAction,
-      setClipboardBridgeEnabled,
-      shortcutOutcome.valid,
+      shortcutInspection.validUrl,
     ]
   );
 

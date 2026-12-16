@@ -49,11 +49,59 @@ describe('@qozara/pwa-agent-bridge diagnostics & zero-overhead logging', () => {
     expect(errorSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('always logs warn and error to console even when captureHistory is false and a custom logger is attached', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const customEvents: AgentDiagnosticEvent[] = [];
+
+    const collector = new AgentDiagnosticsCollector({
+      captureHistory: false,
+      logger: (evt) => {
+        customEvents.push(evt);
+      },
+    });
+
+    collector.emit({
+      level: 'info',
+      code: 'COMMAND_EXECUTED',
+      message: 'Info stays silent in console',
+    });
+    collector.emit({
+      level: 'warn',
+      code: 'UNSAFE_SHORTCUT_URL',
+      message: 'Warn reaches console',
+    });
+    collector.emit({
+      level: 'error',
+      code: 'ACTION_EXECUTION_FAILED',
+      message: 'Error reaches console',
+    });
+
+    expect(collector.getEvents()).toHaveLength(0);
+    expect(customEvents).toHaveLength(3);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+
+    // Explicitly disabling logToConsole suppresses console.warn / console.error
+    const silentCollector = new AgentDiagnosticsCollector({
+      captureHistory: false,
+      logToConsole: false,
+    });
+    silentCollector.emit({ level: 'warn', code: 'UNSAFE_SHORTCUT_URL', message: 'Suppressed warn' });
+    silentCollector.emit({
+      level: 'error',
+      code: 'ACTION_EXECUTION_FAILED',
+      message: 'Suppressed error',
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('captures bounded ring-buffer events, notifies subscribers, and redacts payload values', () => {
     const collector = new AgentDiagnosticsCollector({
       captureHistory: true,
       maxEntries: 3,
-      useConsoleFallback: false,
+      logToConsole: false,
     });
     const listener = vi.fn();
     const unsub = collector.subscribe(listener);
@@ -120,7 +168,7 @@ describe('@qozara/pwa-agent-bridge diagnostics & zero-overhead logging', () => {
     });
 
     expect(events).toHaveLength(1);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledTimes(2);
 
     const err = new AgentBridgeError({
       code: 'APP_ID_MISMATCH',
