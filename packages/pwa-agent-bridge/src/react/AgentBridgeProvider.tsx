@@ -339,7 +339,7 @@ export function AgentBridgeProvider({
   const flushDeferredEnvelopes = useCallback(async (): Promise<number> => {
     const results = await dispatcher.flushDeferredResults();
     for (const res of results) {
-      handleDispatchResult(res, true);
+      handleDispatchResult(res, res.source !== 'clipboard');
     }
     setHasDeferredEnvelope(dispatcher.hasDeferred());
     return results.filter((r) => r.status === 'executed').length;
@@ -445,7 +445,8 @@ export function AgentBridgeProvider({
           ? await dispatcher.dispatchEnvelope(extracted.envelope, 'clipboard', false)
           : await dispatcher.dispatchRawInput(readRes.text, 'clipboard');
 
-        handleDispatchResult(result, mode === 'auto' && result.status === 'invalid');
+        // Clipboard errors are logged to console and DiagnosticsDrawer without surfacing intrusive UI banners
+        handleDispatchResult(result, false);
 
         if (result.status === 'replayed') {
           lastIgnoredClipboardTextRef.current = readRes.text;

@@ -122,6 +122,12 @@ export function AgentSetupWizard({
     };
   }, []);
 
+  useEffect(() => {
+    if (copyFallbackMessage) {
+      selectElementText(promptPreRef.current);
+    }
+  }, [copyFallbackMessage]);
+
   const getChannelTitle = (id: AgentChannelId): string => {
     switch (id) {
       case 'apple_shortcuts':
@@ -298,24 +304,26 @@ export function AgentSetupWizard({
 
         {activePrompt !== null && (
           <div className="space-y-2">
-            <pre
-              ref={promptPreRef}
-              className={
-                classNames?.promptPreview ??
-                'max-h-36 overflow-auto rounded-lg border border-current/15 bg-black/30 p-2.5 text-[11px] leading-relaxed select-all'
-              }
-            >
-              {activePrompt}
-            </pre>
-
             {copyFallbackMessage && (
-              <p
-                role="status"
-                data-testid="agent-wizard-copy-fallback"
-                className="text-xs text-amber-400"
-              >
-                {copyFallbackMessage}
-              </p>
+              <>
+                <pre
+                  ref={promptPreRef}
+                  data-testid="agent-wizard-prompt-fallback-pre"
+                  className={
+                    classNames?.promptPreview ??
+                    'max-h-36 overflow-auto rounded-lg border border-current/15 bg-black/30 p-2.5 text-[11px] leading-relaxed select-all'
+                  }
+                >
+                  {activePrompt}
+                </pre>
+                <p
+                  role="status"
+                  data-testid="agent-wizard-copy-fallback"
+                  className="text-xs text-amber-400"
+                >
+                  {copyFallbackMessage}
+                </p>
+              </>
             )}
 
             <button
