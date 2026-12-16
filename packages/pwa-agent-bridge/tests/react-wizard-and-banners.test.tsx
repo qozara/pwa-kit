@@ -220,10 +220,23 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     );
 
     expect(screen.getByTestId('agent-ios-manual-steps')).toBeDefined();
+    // AI prompt preview <pre> is hidden by default on all AI tabs until clipboard copy fails
+    expect(screen.queryByTestId('agent-wizard-prompt-fallback-pre')).toBeNull();
+    expect(document.querySelector('pre')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('agent-wizard-tab-gemini'));
+    expect(screen.getByTestId('agent-wizard-copy-prompt-btn')).toBeDefined();
+    expect(document.querySelector('pre')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('agent-wizard-tab-chatgpt_claude'));
+    expect(screen.getByTestId('agent-wizard-copy-prompt-btn')).toBeDefined();
+    expect(document.querySelector('pre')).toBeNull();
+
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fireEvent.click(screen.getByTestId('agent-wizard-copy-prompt-btn'));
     const fallback = await screen.findByTestId('agent-wizard-copy-fallback');
     expect(fallback).toBeDefined();
+    expect(screen.getByTestId('agent-wizard-prompt-fallback-pre')).toBeDefined();
     expect(warnSpy).toHaveBeenCalled();
 
     // Run Self-Test while enableDiagnostics=true to populate COMMAND_EXECUTED in diagnostics drawer
@@ -240,7 +253,7 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     expect(screen.getByTestId('agent-wizard-diagnostics-empty')).toBeDefined();
   });
 
-  it('ignores plain and non-Qozara JSON clipboard text on focus/visibilitychange, respects debounce & autoReadClipboard=false, and surfaces banner on wrong-app clipboard payload', async () => {
+  it('ignores plain and non-Qozara JSON clipboard text on focus/visibilitychange, respects debounce & autoReadClipboard=false, and logs wrong-app clipboard payload silently without UI banner', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     let clipboardText = '{"name":"unrelated-json","count":42}';
     Object.defineProperty(navigator, 'clipboard', {
@@ -263,8 +276,9 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     ];
 
     render(
-      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions}>
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} enableDiagnostics={true}>
         <AgentIngressBanner />
+        <AgentSetupWizard showDiagnostics={true} />
       </AgentBridgeProvider>
     );
 
@@ -309,9 +323,14 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     });
     fireEvent(window, new Event('focus'));
 
-    const errBanner = await screen.findByTestId('agent-ingress-banner');
-    expect(errBanner.getAttribute('data-banner-kind')).toBe('error');
-    expect(warnSpy).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(warnSpy).toHaveBeenCalled();
+    });
+    // No intrusive UI error banner for clipboard content; recorded cleanly in console + diagnostics
+    expect(screen.queryByTestId('agent-ingress-banner')).toBeNull();
+    fireEvent.click(screen.getByTestId('agent-wizard-diagnostics-toggle'));
+    const diagEvents = await screen.findByTestId('agent-wizard-diagnostics-events');
+    expect(diagEvents.textContent).toContain('APP_ID_MISMATCH');
 
     cleanup();
     (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockClear();
