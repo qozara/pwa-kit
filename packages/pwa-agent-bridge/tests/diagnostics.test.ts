@@ -180,4 +180,29 @@ describe('@qozara/pwa-agent-bridge diagnostics & zero-overhead logging', () => {
     expect(err.code).toBe('APP_ID_MISMATCH');
     expect(err.source).toBe('url_hash');
   });
+
+  it('records events with skipConsole=true inside ring buffer without repeating console warnings', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const collector = new AgentDiagnosticsCollector({
+      captureHistory: true,
+      logToConsole: true,
+    });
+
+    collector.emit({
+      level: 'warn',
+      code: 'CLIPBOARD_PERMISSION_DENIED',
+      source: 'clipboard',
+      message: 'First warning hits console',
+    });
+    collector.emit({
+      level: 'warn',
+      code: 'CLIPBOARD_PERMISSION_DENIED',
+      source: 'clipboard',
+      message: 'Subsequent resume skips console but stays in buffer',
+      skipConsole: true,
+    });
+
+    expect(collector.getEvents()).toHaveLength(2);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -34,15 +34,15 @@ export const AGENT_BRIDGE_ES: AgentBridgeLabels = {
     installPwaNotice:
       'Consejo: En iPhone/iPad, toca Compartir -> Agregar a inicio primero para usar el almacenamiento aislado de la app.',
     shortcutReadyDesc:
-      'Instala el Atajo de Apple firmado aquí abajo. Pídele cualquier acción a Siri o Apple Intelligence y esta app se abrirá leyendo el comando automáticamente desde el portapapeles.',
+      'Instala el Atajo de Apple firmado aquí abajo. Como iOS bloquea lecturas automáticas sin un toque, toca "Pegar Comando IA" al abrir la app (o configura Ajustes de iOS -> Apps -> Pegar desde otras apps -> Permitir).',
     installShortcutBtn: 'Instalar Atajo Firmado de Apple',
     manualStepsTitle: 'Configuración en Atajos de Apple (3 Pasos)',
     step1:
       '1. Copia el prompt inferior y agrega "Solicitar entrada" + "Usar modelo" en la app Atajos.',
     step2:
-      '2. Agrega "Copiar al portapapeles" seguido de "Abrir app" seleccionando esta app en tu pantalla de inicio.',
+      '2. Agrega "Copiar al portapapeles" seguido de "Abrir URLs" (webapp://... para abrir esta app instalada o https://.../#qozara_cmd= en Safari sin toques).',
     step3:
-      '3. Al abrir o volver a esta app, leerá automáticamente el comando JSON desde el portapapeles para revisarlo.',
+      '3. Al abrir la app instalada, toca "Pegar Comando IA" una vez para revisar el comando (activa Ajustes -> Pegar desde otras apps -> Permitir para evitar avisos).',
   },
   android: {
     installWebApkNotice:

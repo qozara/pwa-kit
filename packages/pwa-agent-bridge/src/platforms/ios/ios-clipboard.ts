@@ -8,8 +8,14 @@ export type ClipboardReadAttemptResult =
   | { status: 'unavailable'; message: string }
   | { status: 'read_failed'; message: string };
 
+export interface ClipboardReadOptions {
+  skipConsole?: boolean;
+  isIosAutoRead?: boolean;
+}
+
 export async function readClipboardTextSafely(
-  diagnostics?: AgentDiagnosticsCollector
+  diagnostics?: AgentDiagnosticsCollector,
+  options: ClipboardReadOptions = {}
 ): Promise<ClipboardReadAttemptResult> {
   if (typeof navigator === 'undefined' || typeof navigator.clipboard?.readText !== 'function') {
     const message = 'Clipboard readText API is unavailable in this browser context';
@@ -18,6 +24,7 @@ export async function readClipboardTextSafely(
       code: 'CLIPBOARD_UNAVAILABLE',
       source: 'clipboard',
       message,
+      skipConsole: options.skipConsole,
     });
     return { status: 'unavailable', message };
   }
@@ -42,12 +49,16 @@ export async function readClipboardTextSafely(
       /permission|denied|not allowed/i.test(message);
 
     if (isPermissionError) {
+      const diagMessage = options.isIosAutoRead
+        ? `iOS WebKit blocked automatic background clipboard read (${message}). Tap "Paste AI Command" to import.`
+        : message;
       diagnostics?.emit({
         level: 'warn',
         code: 'CLIPBOARD_PERMISSION_DENIED',
         source: 'clipboard',
-        message,
+        message: diagMessage,
         cause: err,
+        skipConsole: options.skipConsole,
       });
       return { status: 'permission_denied', message };
     }
@@ -58,6 +69,7 @@ export async function readClipboardTextSafely(
       source: 'clipboard',
       message,
       cause: err,
+      skipConsole: options.skipConsole,
     });
     return { status: 'read_failed', message };
   }
