@@ -65,7 +65,10 @@ export {
 export type { IosCapabilities, InspectIosShortcutResult } from './platforms/ios/ios-adapter.js';
 
 export { readClipboardTextSafely, clearClipboardBestEffort } from './platforms/ios/ios-clipboard.js';
-export type { ClipboardReadAttemptResult } from './platforms/ios/ios-clipboard.js';
+export type {
+  ClipboardReadAttemptResult,
+  ClipboardReadOptions,
+} from './platforms/ios/ios-clipboard.js';
 export { buildIosShortcutsPrompt } from './platforms/ios/ios-prompt.js';
 
 export { getAndroidCapabilities } from './platforms/android/android-adapter.js';

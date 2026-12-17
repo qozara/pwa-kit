@@ -253,7 +253,8 @@ export function AgentBridgeProvider({
     dispatcher.hasDeferred()
   );
 
-  const inFlightClipboardRef = useRef(false);
+  const inFlightAutoClipboardRef = useRef(false);
+  const inFlightManualClipboardRef = useRef(false);
   const pendingAutoClipboardRetryRef = useRef(false);
   const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClipboardAttemptAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -391,30 +392,34 @@ export function AgentBridgeProvider({
 
   const inspectClipboardIngress = useCallback(
     async (mode: 'auto' | 'manual'): Promise<ClipboardImportResult> => {
-      if (inFlightClipboardRef.current) {
-        if (mode === 'auto') {
-          pendingAutoClipboardRetryRef.current = true;
+      if (mode === 'manual') {
+        if (inFlightManualClipboardRef.current) {
+          return { status: 'empty' };
         }
-        return { status: 'empty' };
-      }
+        inFlightManualClipboardRef.current = true;
+      } else {
+        if (inFlightAutoClipboardRef.current) {
+          pendingAutoClipboardRetryRef.current = true;
+          return { status: 'empty' };
+        }
 
-      const now = Date.now();
-      if (mode === 'auto' && now - lastClipboardAttemptAtRef.current < 400) {
-        return { status: 'empty' };
+        const now = Date.now();
+        if (now - lastClipboardAttemptAtRef.current < 400) {
+          return { status: 'empty' };
+        }
+        inFlightAutoClipboardRef.current = true;
       }
-
-      inFlightClipboardRef.current = true;
 
       try {
         if (mode === 'auto' && hasWarnedAutoClipboardStatusRef.current === 'unavailable') {
           return { status: 'empty' };
         }
 
-        const readDiagnostics =
-          mode === 'auto' && hasWarnedAutoClipboardStatusRef.current !== null
-            ? undefined
-            : diagnostics;
-        const readRes = await readClipboardTextSafely(readDiagnostics);
+        // Always pass diagnostics so DiagnosticsDrawer records resume attempts; skipConsole suppresses repeat console noise
+        const readRes = await readClipboardTextSafely(diagnostics, {
+          skipConsole: mode === 'auto' && hasWarnedAutoClipboardStatusRef.current !== null,
+          isIosAutoRead: mode === 'auto' && platform.isIos,
+        });
         if (readRes.status === 'unavailable') {
           if (mode === 'auto') {
             hasWarnedAutoClipboardStatusRef.current = 'unavailable';
@@ -510,20 +515,24 @@ export function AgentBridgeProvider({
             }
           : { status: 'executed', action: result.action, cmdId: result.cmdId };
       } finally {
-        inFlightClipboardRef.current = false;
-        if (pendingAutoClipboardRetryRef.current) {
-          pendingAutoClipboardRetryRef.current = false;
-          if (autoRetryTimerRef.current !== null) {
-            clearTimeout(autoRetryTimerRef.current);
+        if (mode === 'manual') {
+          inFlightManualClipboardRef.current = false;
+        } else {
+          inFlightAutoClipboardRef.current = false;
+          if (pendingAutoClipboardRetryRef.current) {
+            pendingAutoClipboardRetryRef.current = false;
+            if (autoRetryTimerRef.current !== null) {
+              clearTimeout(autoRetryTimerRef.current);
+            }
+            autoRetryTimerRef.current = setTimeout(() => {
+              autoRetryTimerRef.current = null;
+              void inspectClipboardIngress('auto');
+            }, 150);
           }
-          autoRetryTimerRef.current = setTimeout(() => {
-            autoRetryTimerRef.current = null;
-            void inspectClipboardIngress('auto');
-          }, 150);
         }
       }
     },
-    [appId, diagnostics, dispatcher, handleDispatchResult]
+    [appId, diagnostics, dispatcher, handleDispatchResult, platform.isIos]
   );
 
   const pasteFromClipboard = useCallback(
@@ -540,6 +549,9 @@ export function AgentBridgeProvider({
     const onFocus = () => {
       void inspectClipboardIngress('auto');
     };
+    const onPageShow = () => {
+      void inspectClipboardIngress('auto');
+    };
     const onVisibilityChange = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         void inspectClipboardIngress('auto');
@@ -547,6 +559,7 @@ export function AgentBridgeProvider({
     };
 
     window.addEventListener('focus', onFocus);
+    window.addEventListener('pageshow', onPageShow);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
@@ -576,6 +589,7 @@ export function AgentBridgeProvider({
     return () => {
       cancelled = true;
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('pageshow', onPageShow);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }

@@ -28,6 +28,7 @@ export interface EmitDiagnosticParams {
   source?: AgentIngressSource;
   details?: Record<string, AgentDiagnosticDetailValue>;
   cause?: unknown;
+  skipConsole?: boolean;
 }
 
 export class AgentDiagnosticsCollector {
@@ -62,16 +63,16 @@ export class AgentDiagnosticsCollector {
     this.logger = logger;
   }
 
-  shouldEmit(level: AgentDiagnosticLevel): boolean {
+  shouldEmit(level: AgentDiagnosticLevel, skipConsole = false): boolean {
     return (
       this.captureHistory ||
       Boolean(this.logger) ||
-      (this.logToConsole && (level === 'warn' || level === 'error'))
+      (!skipConsole && this.logToConsole && (level === 'warn' || level === 'error'))
     );
   }
 
   emit(params: EmitDiagnosticParams): void {
-    if (!this.shouldEmit(params.level)) {
+    if (!this.shouldEmit(params.level, params.skipConsole)) {
       return;
     }
 
@@ -98,13 +99,13 @@ export class AgentDiagnosticsCollector {
       try {
         this.logger(event, params.cause);
       } catch (loggerErr) {
-        if (this.logToConsole && typeof console !== 'undefined') {
+        if (!params.skipConsole && this.logToConsole && typeof console !== 'undefined') {
           console.error('[qozara:agent-bridge] Custom logger threw an exception:', loggerErr);
         }
       }
     }
 
-    if (this.logToConsole && typeof console !== 'undefined') {
+    if (!params.skipConsole && this.logToConsole && typeof console !== 'undefined') {
       if (event.level === 'error') {
         console.error(
           '[qozara:agent-bridge] [%s] %s',

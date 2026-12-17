@@ -536,4 +536,87 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     });
     expect(window.location.search).not.toContain('qozara_cmd=');
   });
+
+  it('records iOS WebKit permission blocks across pageshow resume in DiagnosticsDrawer without blocking concurrent AgentPasteButton taps', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    Object.defineProperty(navigator, 'userAgent', {
+      configurable: true,
+      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15',
+    });
+
+    const pendingAuto: { resolve: ((val: string) => void) | null } = { resolve: null };
+    let callCount = 0;
+    const validCmd = JSON.stringify({
+      cmdId: 'ios-manual-override-1',
+      action: 'add_tasks',
+      payload: { items: [{ title: 'Tapped on iPhone' }] },
+    });
+
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: vi.fn(() => {
+          callCount += 1;
+          if (callCount <= 2) {
+            return Promise.reject(new DOMException('The request is not allowed', 'NotAllowedError'));
+          }
+          if (callCount === 3) {
+            return new Promise<string>((resolve) => {
+              pendingAuto.resolve = resolve;
+            });
+          }
+          return Promise.resolve(validCmd);
+        }),
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    const executeSpy = vi.fn().mockResolvedValue(undefined);
+    const actions: AgentActionDescriptor[] = [
+      defineAgentAction({
+        name: 'add_tasks',
+        title: 'Add Tasks',
+        description: 'Add tasks',
+        inputSchema: { type: 'object', properties: {} },
+        execute: executeSpy,
+      }),
+    ];
+
+    render(
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} enableDiagnostics={true}>
+        <AgentPasteButton />
+        <AgentSetupWizard showDiagnostics={true} />
+      </AgentBridgeProvider>
+    );
+
+    // Call 1 (mount) -> denied (logs once to console)
+    await waitFor(() => {
+      expect(callCount).toBe(1);
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // Call 2 (iOS WebClip resume via pageshow) -> still logs to DiagnosticsDrawer while skipping repeat console warn
+    fireEvent(window, new Event('pageshow'));
+    await waitFor(() => {
+      expect(callCount).toBe(2);
+    });
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('agent-wizard-diagnostics-toggle'));
+    const diagList = await screen.findByTestId('agent-wizard-diagnostics-events');
+    expect(diagList.textContent).toContain('iOS WebKit blocked automatic background clipboard read');
+
+    // Call 3 (hanging focus auto-read) must NOT block Call 4 (manual AgentPasteButton user-gesture tap)
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => {
+      expect(callCount).toBe(3);
+    });
+    fireEvent.click(screen.getByTestId('agent-paste-btn'));
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Clean up hanging auto-read promise cleanly
+    pendingAuto.resolve?.('');
+  });
 });
