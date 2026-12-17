@@ -8,6 +8,7 @@ import {
   AGENT_BRIDGE_LOCALES,
   AgentBridgeProvider,
   AgentIngressBanner,
+  AgentPasteButton,
   AgentSetupWizard,
   defineAgentAction,
   encodeAgentUrlHash,
@@ -408,5 +409,131 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     expect(onDispatchResult).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'invalid', code: 'ACTION_EXECUTION_FAILED' })
     );
+  });
+
+  it('recovers immediately when focus follows permission denial, records ENVELOPE_NOT_FOUND in DiagnosticsDrawer, and supports manual AgentPasteButton', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listeners = new Set<() => void>();
+    const permStatus = {
+      state: 'prompt',
+      addEventListener: (_evt: string, cb: () => void) => listeners.add(cb),
+      removeEventListener: (_evt: string, cb: () => void) => listeners.delete(cb),
+    };
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: { query: vi.fn().mockResolvedValue(permStatus) },
+    });
+
+    let readMode: 'deny' | 'prose' | 'command' = 'deny';
+    const commandPayload = JSON.stringify({
+      action: 'add_tasks',
+      payload: { items: [{ title: 'Allowed after prompt' }] },
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: vi.fn(async () => {
+          if (readMode === 'deny') {
+            throw new DOMException('Document is not focused', 'NotAllowedError');
+          }
+          if (readMode === 'prose') {
+            return 'plain copied note without command';
+          }
+          return commandPayload;
+        }),
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    const executeSpy = vi.fn().mockResolvedValue(undefined);
+    const actions: AgentActionDescriptor[] = [
+      defineAgentAction({
+        name: 'add_tasks',
+        title: 'Add Tasks',
+        description: 'Add tasks',
+        inputSchema: { type: 'object', properties: {} },
+        execute: executeSpy,
+      }),
+    ];
+
+    render(
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} enableDiagnostics={true}>
+        <AgentIngressBanner />
+        <AgentPasteButton />
+        <AgentSetupWizard showDiagnostics={true} />
+      </AgentBridgeProvider>
+    );
+
+    // Mount attempt denied -> immediate focus recovery (< 400ms!) succeeds without debounce block
+    await waitFor(() => {
+      expect(navigator.clipboard.readText).toHaveBeenCalledTimes(1);
+    });
+    readMode = 'prose';
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => {
+      expect(navigator.clipboard.readText).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByTestId('agent-ingress-banner')).toBeNull();
+
+    // Verify ENVELOPE_NOT_FOUND was logged to DiagnosticsDrawer
+    fireEvent.click(screen.getByTestId('agent-wizard-diagnostics-toggle'));
+    const diagList = await screen.findByTestId('agent-wizard-diagnostics-events');
+    expect(diagList.textContent).toContain('ENVELOPE_NOT_FOUND');
+
+    // Manual AgentPasteButton click triggers readText immediately even within 400ms cooldown
+    readMode = 'command';
+    fireEvent.click(screen.getByTestId('agent-paste-btn'));
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+    const pasteFeedback = await screen.findByTestId('agent-paste-feedback');
+    expect(pasteFeedback.textContent).toContain('Command ready for review');
+
+    // Permissions API 'granted' event also triggers automatic read on fresh command
+    const secondCmd = JSON.stringify({
+      cmdId: 'perm-granted-2',
+      action: 'add_tasks',
+      payload: { items: [{ title: 'Permission granted auto' }] },
+    });
+    (navigator.clipboard.readText as ReturnType<typeof vi.fn>).mockResolvedValueOnce(secondCmd);
+    permStatus.state = 'granted';
+    await new Promise((r) => setTimeout(r, 420));
+    listeners.forEach((cb) => cb());
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('ingests ?qozara_cmd= query parameter and scrubs URL cleanly', async () => {
+    const executeSpy = vi.fn().mockResolvedValue(undefined);
+    const actions: AgentActionDescriptor[] = [
+      defineAgentAction({
+        name: 'add_tasks',
+        title: 'Add Tasks',
+        description: 'Add tasks',
+        inputSchema: { type: 'object', properties: {} },
+        execute: executeSpy,
+      }),
+    ];
+
+    const hash = encodeAgentUrlHash({
+      v: 1,
+      appId: 'quodo',
+      cmdId: 'query-cmd-1',
+      action: 'add_tasks',
+      payload: { items: [{ title: 'From search query' }] },
+    }).replace('#', '?');
+    window.history.replaceState({}, '', `/${hash}`);
+
+    render(
+      <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} autoReadClipboard={false}>
+        <AgentIngressBanner />
+      </AgentBridgeProvider>
+    );
+
+    await waitFor(() => {
+      expect(executeSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(window.location.search).not.toContain('qozara_cmd=');
   });
 });

@@ -14,7 +14,7 @@ export function WebMcpPanel({ labels, platform, actions, footerSlot }: WebMcpPan
   return (
     <div className="space-y-2 text-xs">
       {platform.supportsWebMcp ? (
-        <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-400">
+        <div className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-800 dark:text-emerald-400">
           ✓ {labels.webmcp.activeBadge}
         </div>
       ) : (

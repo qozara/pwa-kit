@@ -17,7 +17,7 @@ export function AndroidGeminiPanel({ labels, platform, footerSlot }: AndroidGemi
       {androidCaps.shouldRecommendWebApkInstall && (
         <div
           data-testid="agent-android-install-notice"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-amber-300"
+          className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-amber-800 dark:text-amber-300"
         >
           {labels.android.installWebApkNotice}
         </div>

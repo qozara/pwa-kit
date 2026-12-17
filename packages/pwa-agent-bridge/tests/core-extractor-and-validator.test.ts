@@ -168,4 +168,32 @@ describe('@qozara/pwa-agent-bridge core extractor & schema validator', () => {
       }).valid
     ).toBe(true);
   });
+
+  it('normalizes iOS/macOS smart curly quotes, prose-wrapped JSON, case-insensitive prefix, and omitted v/cmdId', () => {
+    // 1. Smart curly quotes from iOS Notes / Shortcuts + omitted v and cmdId
+    const smartQuoted =
+      'Here is your command: {\u201Caction\u201D:\u201Cadd_tasks\u201D,\u201Cpayload\u201D:{\u201Citems\u201D:[{\u201Ctitle\u201D:\u201CBuy espresso\u201D}]}} Done!';
+    const parsedSmart = extractAgentEnvelope(smartQuoted, 'quodo');
+    expect(parsedSmart.ok).toBe(true);
+    if (parsedSmart.ok) {
+      expect(parsedSmart.envelope.appId).toBe('quodo');
+      expect(parsedSmart.envelope.cmdId.startsWith('auto-')).toBe(true);
+      expect(parsedSmart.envelope.action).toBe('add_tasks');
+    }
+
+    // 2. Case-insensitive clipboard prefix
+    const upperPrefix =
+      'QOZARA-CMD:V1:{"appId":"quodo","cmdId":42,"action":"add_tasks","payload":{"items":[{"title":"Upper"}]}}';
+    const parsedUpper = extractAgentEnvelope(upperPrefix, 'quodo');
+    expect(parsedUpper.ok).toBe(true);
+    if (parsedUpper.ok) {
+      expect(parsedUpper.envelope.cmdId).toBe('42');
+    }
+
+    // 3. Normal prose with single placeholder braces still yields ENVELOPE_NOT_FOUND
+    expect(extractAgentEnvelope('Hello {name}, remember to hydrate', 'quodo')).toMatchObject({
+      ok: false,
+      code: 'ENVELOPE_NOT_FOUND',
+    });
+  });
 });

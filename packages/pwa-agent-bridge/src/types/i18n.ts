@@ -51,6 +51,8 @@ export interface AgentBridgeLabels {
     registeredActionsLabel: string;
   };
   paste: {
+    buttonLabel: string;
+    appliedFeedback: string;
     emptyFeedback: string;
     invalidFeedback: string;
     deniedFeedback: string;

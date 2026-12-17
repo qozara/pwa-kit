@@ -14,6 +14,7 @@ export {
   MAX_AGENT_ENVELOPE_CHARS,
   AGENT_HASH_PARAM,
   AGENT_CLIPBOARD_PREFIX,
+  normalizeCurlyDoubleQuotes,
   encodeAgentUrlHash,
   encodeClipboardEnvelope,
   parseEnvelopeCandidate,
@@ -113,6 +114,12 @@ export type {
   AgentIngressBannerClassNames,
   AgentIngressBannerProps,
 } from './react/components/AgentIngressBanner.js';
+
+export { AgentPasteButton } from './react/components/AgentPasteButton.js';
+export type {
+  AgentPasteButtonClassNames,
+  AgentPasteButtonProps,
+} from './react/components/AgentPasteButton.js';
 
 // Types
 export type {

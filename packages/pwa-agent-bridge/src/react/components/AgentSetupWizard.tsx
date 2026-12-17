@@ -250,7 +250,7 @@ export function AgentSetupWizard({
               }
             >
               {idx === 0 && (
-                <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-400">
+                <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-400">
                   {labels.common.recommendedBadge}
                 </span>
               )}
@@ -311,7 +311,7 @@ export function AgentSetupWizard({
                   data-testid="agent-wizard-prompt-fallback-pre"
                   className={
                     classNames?.promptPreview ??
-                    'max-h-36 overflow-auto rounded-lg border border-current/15 bg-black/30 p-2.5 text-[11px] leading-relaxed select-all'
+                    'max-h-36 overflow-auto rounded-lg border border-current/15 bg-zinc-900 p-2.5 text-[11px] leading-relaxed text-zinc-100 select-all'
                   }
                 >
                   {activePrompt}
@@ -319,7 +319,7 @@ export function AgentSetupWizard({
                 <p
                   role="status"
                   data-testid="agent-wizard-copy-fallback"
-                  className="text-xs text-amber-400"
+                  className="text-xs text-amber-700 dark:text-amber-400"
                 >
                   {copyFallbackMessage}
                 </p>

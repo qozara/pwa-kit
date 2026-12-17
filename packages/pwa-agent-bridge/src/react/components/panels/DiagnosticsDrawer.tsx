@@ -109,7 +109,7 @@ export function DiagnosticsDrawer({
 
       {isExpanded && (
         <div className="mt-2.5 space-y-2">
-          <div className="rounded-lg border border-current/15 bg-black/20 p-2 text-[11px] opacity-85">
+          <div className="rounded-lg border border-current/15 bg-current/[0.04] p-2 text-[11px] opacity-85">
             <div>
               {labels.diagnostics.platformLabel}: <code>{platform.kind}</code> | standalone:{' '}
               <code>{String(platform.isStandalone)}</code> | webmcp:{' '}
@@ -124,7 +124,7 @@ export function DiagnosticsDrawer({
           ) : (
             <ul
               data-testid={`${testIdPrefix}-events`}
-              className="max-h-40 space-y-1 overflow-auto rounded-lg border border-current/15 bg-black/20 p-2 text-[11px]"
+              className="max-h-40 space-y-1 overflow-auto rounded-lg border border-current/15 bg-current/[0.04] p-2 text-[11px]"
             >
               {events
                 .slice()
@@ -141,7 +141,7 @@ export function DiagnosticsDrawer({
             </ul>
           )}
 
-          {copyError && <p className="text-[11px] text-amber-400">{copyError}</p>}
+          {copyError && <p className="text-[11px] text-amber-700 dark:text-amber-400">{copyError}</p>}
 
           <div className="flex flex-wrap gap-2">
             <button
