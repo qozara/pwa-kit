@@ -27,7 +27,7 @@ export function IosShortcutsPanel({
       {iosCaps.shouldRecommendHomeScreenInstall && (
         <div
           data-testid="agent-ios-install-notice"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-300"
+          className="rounded-lg border border-amber-500/35 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300"
         >
           {labels.ios.installPwaNotice}
         </div>

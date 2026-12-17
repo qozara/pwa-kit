@@ -67,6 +67,8 @@ export const AGENT_BRIDGE_ES: AgentBridgeLabels = {
     registeredActionsLabel: 'Acciones Locales Registradas',
   },
   paste: {
+    buttonLabel: 'Pegar Comando IA',
+    appliedFeedback: 'Comando listo para revisar',
     emptyFeedback: 'El portapapeles está vacío.',
     invalidFeedback: 'No se encontró un comando de IA válido en el portapapeles.',
     deniedFeedback: 'Se denegó el acceso al portapapeles.',

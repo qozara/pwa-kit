@@ -1,6 +1,6 @@
 {
   "name": "@qozara/pwa-agent-bridge",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "Zero-backend Bring-Your-Own-Agent (BYOA) bridge for local-first PWAs: URL hash & Android share_target ingress, single signed iOS Shortcut & automatic clipboard handoff, WebMCP registration, runtime prompt builder, and composable React 18/19 setup wizard.",
   "publishConfig": {
     "access": "public"

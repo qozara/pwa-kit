@@ -66,8 +66,8 @@ export function AgentIngressBanner({
         className={
           classNames?.errorContainer ??
           (isWarning
-            ? 'flex flex-col gap-1 border-b border-amber-500/30 bg-amber-500/15 px-4 py-2.5 text-sm'
-            : 'flex flex-col gap-1 border-b border-rose-500/35 bg-rose-500/15 px-4 py-2.5 text-sm text-rose-200')
+            ? 'flex flex-col gap-1 border-b border-amber-500/35 bg-amber-500/15 px-4 py-2.5 text-sm text-amber-900 dark:text-amber-200'
+            : 'flex flex-col gap-1 border-b border-rose-500/35 bg-rose-500/15 px-4 py-2.5 text-sm text-rose-800 dark:text-rose-200')
         }
       >
         <div className="flex flex-wrap items-center justify-between gap-2">

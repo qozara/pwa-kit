@@ -67,6 +67,8 @@ export const AGENT_BRIDGE_EN: AgentBridgeLabels = {
     registeredActionsLabel: 'Registered Local Actions',
   },
   paste: {
+    buttonLabel: 'Paste AI Command',
+    appliedFeedback: 'Command ready for review',
     emptyFeedback: 'Clipboard is empty.',
     invalidFeedback: 'No valid AI command found on clipboard.',
     deniedFeedback: 'Clipboard access was declined.',

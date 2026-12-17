@@ -29,6 +29,21 @@ export type ExtractEnvelopeResult =
   | { ok: true; envelope: QozaraAgentEnvelope }
   | ExtractEnvelopeFailure;
 
+const CURLY_DOUBLE_QUOTES_RE = /[\u201C\u201D\u201E\u201F\u2033\u2036]/g;
+
+export function normalizeCurlyDoubleQuotes(text: string): string {
+  return text.replace(CURLY_DOUBLE_QUOTES_RE, '"');
+}
+
+function fnv1a32Hex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 export function encodeAgentUrlHash(envelope: QozaraAgentEnvelope): string {
   const json = JSON.stringify(envelope);
   return `#${AGENT_HASH_PARAM}=${encodeBase64Url(json)}`;
@@ -60,39 +75,52 @@ export function parseEnvelopeCandidate(
   }
 
   const v = Object.hasOwn(parsed, 'v') ? parsed.v : undefined;
-  const appId =
+  const rawAppId =
     Object.hasOwn(parsed, 'appId') && typeof parsed.appId === 'string'
       ? parsed.appId.trim()
       : '';
-  const cmdId =
-    Object.hasOwn(parsed, 'cmdId') && typeof parsed.cmdId === 'string'
-      ? parsed.cmdId.trim()
-      : '';
+  const appId = rawAppId || expectedAppId || '';
+  let rawCmdId = '';
+  if (Object.hasOwn(parsed, 'cmdId')) {
+    if (typeof parsed.cmdId === 'string') {
+      rawCmdId = parsed.cmdId.trim();
+    } else if (typeof parsed.cmdId === 'number' && Number.isFinite(parsed.cmdId)) {
+      rawCmdId = String(parsed.cmdId);
+    }
+  }
   const action =
     Object.hasOwn(parsed, 'action') && typeof parsed.action === 'string'
       ? parsed.action.trim()
       : '';
   const payload = Object.hasOwn(parsed, 'payload') ? parsed.payload : undefined;
 
-  if (v !== 1 || !appId || !cmdId || !action || !isPlainObject(payload)) {
+  if (
+    (v !== undefined && v !== 1 && v !== '1') ||
+    !appId ||
+    !action ||
+    !isPlainObject(payload)
+  ) {
     return {
       ok: false,
       reason: 'invalid_envelope',
       code: 'INVALID_ENVELOPE',
       message:
-        'Envelope must include v: 1, non-empty appId, cmdId, action, and a plain object payload',
+        'Envelope must include action, a plain object payload, and matching appId (optional v: 1)',
     };
   }
 
-  if (expectedAppId && appId !== expectedAppId) {
+  if (rawAppId && expectedAppId && rawAppId !== expectedAppId) {
     return {
       ok: false,
       reason: 'app_mismatch',
       code: 'APP_ID_MISMATCH',
-      message: `Command targets app "${appId}", expected "${expectedAppId}"`,
-      targetAppId: appId,
+      message: `Command targets app "${rawAppId}", expected "${expectedAppId}"`,
+      targetAppId: rawAppId,
     };
   }
+
+  const cmdId =
+    rawCmdId || `auto-${fnv1a32Hex(JSON.stringify({ appId, action, payload }))}`;
 
   const envelope: QozaraAgentEnvelope = {
     v: 1,
@@ -116,6 +144,15 @@ function tryParseJsonEnvelope(
     const parsed: unknown = JSON.parse(jsonText);
     return parseEnvelopeCandidate(parsed, expectedAppId);
   } catch (err) {
+    if (CURLY_DOUBLE_QUOTES_RE.test(jsonText)) {
+      CURLY_DOUBLE_QUOTES_RE.lastIndex = 0;
+      try {
+        const normalized: unknown = JSON.parse(normalizeCurlyDoubleQuotes(jsonText));
+        return parseEnvelopeCandidate(normalized, expectedAppId);
+      } catch {
+        // Fall through to original parse error reporting
+      }
+    }
     return {
       ok: false,
       reason: 'malformed_encoding',
@@ -228,8 +265,8 @@ export function extractAgentEnvelope(
     hashMatch = hashRegex.exec(trimmed);
   }
 
-  // 2. Check qozara-cmd:v1: armor prefix (supports either raw JSON object or base64url)
-  const prefixIndex = trimmed.indexOf(AGENT_CLIPBOARD_PREFIX);
+  // 2. Check qozara-cmd:v1: armor prefix (case-insensitive; supports raw JSON object or base64url)
+  const prefixIndex = trimmed.toLowerCase().indexOf(AGENT_CLIPBOARD_PREFIX);
   if (prefixIndex !== -1) {
     const afterPrefix = trimmed.slice(prefixIndex + AGENT_CLIPBOARD_PREFIX.length).trim();
     if (afterPrefix.startsWith('{')) {
@@ -279,30 +316,46 @@ export function extractAgentEnvelope(
 
     const contentStart = newlineIdx !== -1 && newlineIdx < closeIdx ? newlineIdx + 1 : openIdx + 3;
     const candidateText = trimmed.slice(contentStart, closeIdx).trim();
-    if (candidateText.startsWith(AGENT_CLIPBOARD_PREFIX)) {
+    if (candidateText.toLowerCase().startsWith(AGENT_CLIPBOARD_PREFIX)) {
       const inner = extractAgentEnvelope(candidateText, expectedAppId);
       if (inner.ok || inner.reason === 'app_mismatch') return inner;
       lastFailure = inner;
     } else if (candidateText.startsWith('{')) {
-      const res = tryParseJsonEnvelope(candidateText, expectedAppId);
+      const balanced = extractFirstBalancedJsonObject(candidateText);
+      const res = tryParseJsonEnvelope(balanced ?? candidateText, expectedAppId);
       if (res.ok || res.reason === 'app_mismatch') return res;
       lastFailure = res;
     }
     searchPos = closeIdx + 3;
   }
 
-  // 4. Direct raw JSON fallback
-  if (trimmed.startsWith('{')) {
-    const balanced = extractFirstBalancedJsonObject(trimmed);
+  // 4. Direct raw JSON fallback (also finds embedded JSON objects inside surrounding LLM prose)
+  let bracePos = trimmed.indexOf('{');
+  let braceAttempts = 0;
+  while (bracePos !== -1 && braceAttempts < 8) {
+    braceAttempts += 1;
+    const balanced = extractFirstBalancedJsonObject(trimmed.slice(bracePos));
     if (balanced) {
-      return tryParseJsonEnvelope(balanced, expectedAppId);
+      const res = tryParseJsonEnvelope(balanced, expectedAppId);
+      if (res.ok || res.reason === 'app_mismatch') return res;
+      const looksLikeQozaraSnippet =
+        bracePos === 0 ||
+        /["\u201C\u201D](?:action|appId|payload|cmdId)["\u201C\u201D]/.test(balanced);
+      if (looksLikeQozaraSnippet) {
+        lastFailure = res;
+      }
+      bracePos = trimmed.indexOf('{', bracePos + balanced.length);
+    } else {
+      if (bracePos === 0 && !lastFailure) {
+        lastFailure = {
+          ok: false,
+          reason: 'malformed_encoding',
+          code: 'INVALID_JSON_SYNTAX',
+          message: 'Raw JSON object has unbalanced braces or appears truncated',
+        };
+      }
+      bracePos = trimmed.indexOf('{', bracePos + 1);
     }
-    return {
-      ok: false,
-      reason: 'malformed_encoding',
-      code: 'INVALID_JSON_SYNTAX',
-      message: 'Raw JSON object has unbalanced braces or appears truncated',
-    };
   }
 
   return (
@@ -316,13 +369,14 @@ export function extractAgentEnvelope(
 }
 
 function extractFirstBalancedJsonObject(text: string): string | null {
+  const normalized = normalizeCurlyDoubleQuotes(text);
   let depth = 0;
   let inString = false;
   let escapeNext = false;
   let startIndex = -1;
 
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i];
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i];
     if (escapeNext) {
       escapeNext = false;
       continue;
@@ -343,7 +397,7 @@ function extractFirstBalancedJsonObject(text: string): string | null {
     } else if (ch === '}') {
       depth -= 1;
       if (depth === 0 && startIndex !== -1) {
-        return text.slice(startIndex, i + 1);
+        return normalized.slice(startIndex, i + 1);
       }
     }
   }

@@ -90,14 +90,6 @@ export interface AgentBridgeProviderProps {
   children: React.ReactNode;
 }
 
-function isLikelyQozaraClipboardCandidate(rawText: string): boolean {
-  return (
-    rawText.includes('QOZARA_CMD:') ||
-    rawText.includes('qozara_cmd=') ||
-    (rawText.includes('"appId"') && rawText.includes('"action"'))
-  );
-}
-
 function formatDispatchFailureBanner(
   res: Extract<AgentDispatchResult, { status: 'invalid' | 'replayed' }>,
   labels: AgentBridgeLabels,
@@ -262,9 +254,20 @@ export function AgentBridgeProvider({
   );
 
   const inFlightClipboardRef = useRef(false);
+  const pendingAutoClipboardRetryRef = useRef(false);
+  const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClipboardAttemptAtRef = useRef(Number.NEGATIVE_INFINITY);
   const lastIgnoredClipboardTextRef = useRef<string | null>(null);
+  const lastEmptyLoggedRef = useRef(false);
   const hasWarnedAutoClipboardStatusRef = useRef<'unavailable' | 'permission_denied' | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (autoRetryTimerRef.current !== null) {
+        clearTimeout(autoRetryTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setPlatform((prev) => {
@@ -305,6 +308,16 @@ export function AgentBridgeProvider({
     }
 
     const searchParams = new URLSearchParams(window.location.search);
+    const queryCmd = searchParams.get('qozara_cmd');
+    if (queryCmd) {
+      scrubUrlIngress({ clearParams: ['qozara_cmd'] }, diagnostics);
+      const rawQueryPayload = queryCmd.trim().startsWith('{')
+        ? queryCmd
+        : `#qozara_cmd=${encodeURIComponent(queryCmd)}`;
+      const result = await dispatcher.dispatchRawInput(rawQueryPayload, 'url_hash');
+      handleDispatchResult(result, true);
+    }
+
     if (searchParams.get('qozara_handoff') === '1') {
       setActiveBanner({ kind: 'handoff' });
       scrubUrlIngress({ clearParams: ['qozara_handoff'] }, diagnostics);
@@ -379,6 +392,9 @@ export function AgentBridgeProvider({
   const inspectClipboardIngress = useCallback(
     async (mode: 'auto' | 'manual'): Promise<ClipboardImportResult> => {
       if (inFlightClipboardRef.current) {
+        if (mode === 'auto') {
+          pendingAutoClipboardRetryRef.current = true;
+        }
         return { status: 'empty' };
       }
 
@@ -388,7 +404,6 @@ export function AgentBridgeProvider({
       }
 
       inFlightClipboardRef.current = true;
-      lastClipboardAttemptAtRef.current = now;
 
       try {
         if (mode === 'auto' && hasWarnedAutoClipboardStatusRef.current === 'unavailable') {
@@ -421,23 +436,39 @@ export function AgentBridgeProvider({
             message: readRes.message,
           };
         }
+
+        lastClipboardAttemptAtRef.current = Date.now();
+
         if (readRes.status === 'empty') {
           lastIgnoredClipboardTextRef.current = null;
+          if (mode === 'manual' || !lastEmptyLoggedRef.current) {
+            diagnostics.emit({
+              level: 'info',
+              code: 'EMPTY_INPUT',
+              source: 'clipboard',
+              message: 'Clipboard is empty',
+            });
+            lastEmptyLoggedRef.current = true;
+          }
           return { status: 'empty' };
         }
+
+        lastEmptyLoggedRef.current = false;
 
         if (mode === 'auto' && lastIgnoredClipboardTextRef.current === readRes.text) {
           return { status: 'empty' };
         }
 
         const extracted = extractAgentEnvelope(readRes.text, appId);
-        if (
-          !extracted.ok &&
-          mode === 'auto' &&
-          (extracted.code === 'ENVELOPE_NOT_FOUND' ||
-            !isLikelyQozaraClipboardCandidate(readRes.text))
-        ) {
+        if (!extracted.ok && extracted.code === 'ENVELOPE_NOT_FOUND' && mode === 'auto') {
           lastIgnoredClipboardTextRef.current = readRes.text;
+          diagnostics.emit({
+            level: 'info',
+            code: 'ENVELOPE_NOT_FOUND',
+            source: 'clipboard',
+            message: 'Clipboard text did not contain a Qozara command envelope',
+            details: { length: readRes.text.length },
+          });
           return { status: 'empty' };
         }
 
@@ -480,6 +511,16 @@ export function AgentBridgeProvider({
           : { status: 'executed', action: result.action, cmdId: result.cmdId };
       } finally {
         inFlightClipboardRef.current = false;
+        if (pendingAutoClipboardRetryRef.current) {
+          pendingAutoClipboardRetryRef.current = false;
+          if (autoRetryTimerRef.current !== null) {
+            clearTimeout(autoRetryTimerRef.current);
+          }
+          autoRetryTimerRef.current = setTimeout(() => {
+            autoRetryTimerRef.current = null;
+            void inspectClipboardIngress('auto');
+          }, 150);
+        }
       }
     },
     [appId, diagnostics, dispatcher, handleDispatchResult]
@@ -509,11 +550,36 @@ export function AgentBridgeProvider({
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibilityChange);
     }
+
+    let cancelled = false;
+    let permStatus: PermissionStatus | null = null;
+    const onPermissionChange = () => {
+      if (!cancelled && permStatus?.state === 'granted') {
+        hasWarnedAutoClipboardStatusRef.current = null;
+        void inspectClipboardIngress('auto');
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.permissions?.query === 'function') {
+      void Promise.resolve()
+        .then(() => navigator.permissions.query({ name: 'clipboard-read' as PermissionName }))
+        .then((status) => {
+          if (cancelled) return;
+          permStatus = status;
+          permStatus.addEventListener?.('change', onPermissionChange);
+        })
+        .catch(() => {
+          // Browsers without clipboard-read Permissions API support ignore silently
+        });
+    }
+
     return () => {
+      cancelled = true;
       window.removeEventListener('focus', onFocus);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
+      permStatus?.removeEventListener?.('change', onPermissionChange);
     };
   }, [autoReadClipboard, inspectClipboardIngress]);
 
