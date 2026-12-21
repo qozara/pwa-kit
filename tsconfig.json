@@ -14,7 +14,10 @@
     "paths": {
       "@qozara/pwa-update": ["./packages/pwa-update/src/index.ts"],
       "@qozara/pwa-vite": ["./packages/pwa-vite/src/index.ts"],
-      "@qozara/pwa-agent-bridge": ["./packages/pwa-agent-bridge/src/index.ts"]
+      "@qozara/pwa-agent-bridge": ["./packages/pwa-agent-bridge/src/index.ts"],
+      "@qozara/pwa-shell": ["./packages/pwa-shell/src/index.ts"],
+      "@qozara/pwa-shell/sync": ["./packages/pwa-shell/src/sync/index.ts"],
+      "@qozara/pwa-shell/ai": ["./packages/pwa-shell/src/ai/index.ts"]
     }
   },
   "include": ["packages/*/src/**/*", "packages/*/tests/**/*"],

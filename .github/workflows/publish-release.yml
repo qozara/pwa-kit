@@ -70,3 +70,20 @@ jobs:
           else
             echo "Version $LOCAL_VERSION is already published. Skipping."
           fi
+
+      - name: Publish PWA Shell Package
+        run: |
+          cd packages/pwa-shell
+          LOCAL_VERSION=$(node -p "require('./package.json').version")
+          ANY_PUBLISHED=$(npm view @qozara/pwa-shell version 2>/dev/null || echo "")
+          if [ -z "$ANY_PUBLISHED" ]; then
+            echo "@qozara/pwa-shell is not yet bootstrapped on npm. Skipping until 1-time bootstrap + Trusted Publishing is configured."
+            exit 0
+          fi
+          PUBLISHED=$(npm view @qozara/pwa-shell@$LOCAL_VERSION version 2>/dev/null || echo "")
+          if [ -z "$PUBLISHED" ]; then
+            echo "Publishing @qozara/pwa-shell@$LOCAL_VERSION..."
+            npm publish --provenance --access public
+          else
+            echo "Version $LOCAL_VERSION is already published. Skipping."
+          fi
