@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveGitVersion } from '../src/git-version.js';
+import { resolveGitVersion } from '../../src/vite/git-version.js';
 
 describe('resolveGitVersion', () => {
   it('prefers VERCEL_GIT_COMMIT_SHA truncated to 7 characters by default', () => {

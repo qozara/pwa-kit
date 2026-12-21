@@ -8,7 +8,7 @@ import {
   useThemePreference,
   useLocalePreference,
   sanitizeExternalUrl,
-} from '@qozara/pwa-shell';
+} from '@qozara/pwa-kit/shell';
 
 function collectKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const keys: string[] = [];

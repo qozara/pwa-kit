@@ -8,7 +8,7 @@ import {
   configurePwaUpdate,
   registerPwaServiceWorker,
   resetPwaUpdateManager,
-} from '../src/index.js';
+} from '../../src/update/index.js';
 
 function HookProbe() {
   const {

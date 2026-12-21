@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import * as pwaVite from '../src/index.js';
+import * as pwaVite from '../../src/vite/index.js';
 
 describe('createAgentManifestFields (@qozara/pwa-vite)', () => {
   it('generates standard WebAPK share_target and navigate-existing launch_handler fields', () => {

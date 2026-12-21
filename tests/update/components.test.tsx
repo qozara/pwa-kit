@@ -7,7 +7,7 @@ import {
   PwaUpdateProvider,
   createPwaUpdateManager,
   type PwaUpdateManager,
-} from '../src/index.js';
+} from '../../src/update/index.js';
 
 describe('Optional PWA UI Components', () => {
   const managers: PwaUpdateManager[] = [];

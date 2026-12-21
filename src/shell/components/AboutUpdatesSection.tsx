@@ -10,7 +10,7 @@ export interface AboutUpdatesSectionProps {
   appName: string;
   appId: string;
   version?: string;
-  /** Optional slot for `<VersionCheckControl />` from `@qozara/pwa-update`. */
+  /** Optional slot for `<VersionCheckControl />` from `@qozara/pwa-kit/update`. */
   updateControl?: ReactNode;
   supportEmail?: string;
   legalBaseUrl?: string;

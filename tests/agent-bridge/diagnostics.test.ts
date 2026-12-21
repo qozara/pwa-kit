@@ -4,7 +4,7 @@ import {
   AgentDiagnosticsCollector,
   summarizePayloadStructure,
   type AgentDiagnosticEvent,
-} from '@qozara/pwa-agent-bridge';
+} from '@qozara/pwa-kit/agent-bridge';
 
 describe('@qozara/pwa-agent-bridge diagnostics & zero-overhead logging', () => {
   afterEach(() => {
