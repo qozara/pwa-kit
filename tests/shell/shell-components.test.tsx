@@ -89,14 +89,22 @@ describe('Core shell components', () => {
 
   it('toggles collapsible SettingsSection', () => {
     render(
-      <SettingsSection title="Advanced" collapsible defaultOpen={false} testId="adv-sec">
+      <SettingsSection
+        title="Advanced"
+        description="Extra options"
+        collapsible
+        defaultOpen={false}
+        testId="adv-sec"
+      >
         <p>Hidden initially</p>
       </SettingsSection>,
     );
 
     expect(screen.queryByText('Hidden initially')).toBeNull();
-    fireEvent.click(screen.getByTestId('adv-sec-toggle'));
+    fireEvent.click(screen.getByText('Extra options'));
     expect(screen.getByText('Hidden initially')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('adv-sec-toggle'));
+    expect(screen.queryByText('Hidden initially')).toBeNull();
   });
 
   it('renders UserIdentityCard with safe avatar URL and sign-in/out actions', () => {

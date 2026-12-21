@@ -260,6 +260,7 @@
 }
 
 .qzs-card {
+  flex-shrink: 0;
   border-radius: var(--qozara-radius);
   border: 1px solid var(--qozara-border);
   background: var(--qozara-surface);
@@ -303,6 +304,7 @@
   width: 100%;
   max-width: 42rem;
   max-height: min(90vh, 52rem);
+  max-height: min(90dvh, 52rem);
   border-radius: var(--qozara-radius);
   border: 1px solid var(--qozara-border);
   box-shadow: var(--qozara-shadow-lg);
@@ -330,6 +332,7 @@
   position: sticky;
   top: 0;
   z-index: 10;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -367,10 +370,17 @@
   padding: 1rem;
   overflow-y: auto;
   flex: 1;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
+}
+
+.qzs-shell-body > * {
+  flex-shrink: 0;
 }
 
 /* Settings Section / Accordion */
 .qzs-section {
+  flex-shrink: 0;
   border-radius: var(--qozara-radius);
   border: 1px solid var(--qozara-border);
   background: var(--qozara-surface);

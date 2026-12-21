@@ -47,27 +47,32 @@ export function SettingsSection({
             data-testid={testId ? `${testId}-toggle` : undefined}
             className={joinClassNames('qzs-section-header qzs-section-trigger', classNames?.header)}
           >
-            <div className="qzs-section-heading">
+            <span className="qzs-section-heading">
               {icon ? <span aria-hidden="true">{renderIconSlot(icon)}</span> : null}
-              <span className={joinClassNames('qzs-section-title', classNames?.title)}>
-                {title}
+              <span style={{ display: 'block', minWidth: 0 }}>
+                <span
+                  className={joinClassNames('qzs-section-title', classNames?.title)}
+                  style={{ display: 'block' }}
+                >
+                  {title}
+                </span>
+                {description ? (
+                  <span
+                    className={joinClassNames('qzs-section-desc', classNames?.description)}
+                    style={{ display: 'block', fontWeight: 400 }}
+                  >
+                    {description}
+                  </span>
+                ) : null}
               </span>
-            </div>
-            <div className="qzs-actions">
+            </span>
+            <span className="qzs-actions" style={{ flexShrink: 0 }}>
               {badge}
               <span aria-hidden="true" className="qzs-muted">
                 {isOpen ? '▾' : '▸'}
               </span>
-            </div>
+            </span>
           </button>
-          {description ? (
-            <p
-              className={joinClassNames('qzs-section-desc', classNames?.description)}
-              style={{ padding: '0 1rem 0.65rem', margin: 0, fontWeight: 400 }}
-            >
-              {description}
-            </p>
-          ) : null}
         </h3>
       ) : (
         <div className={joinClassNames('qzs-section-header', classNames?.header)}>
