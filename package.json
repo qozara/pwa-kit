@@ -1,6 +1,6 @@
 {
   "name": "@qozara/pwa-kit",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Unified toolkit for Qozara local-first PWAs: Vite version/manifest plugin (/vite), iOS-resilient SW update manager (/update), Bring-Your-Own-Agent bridge (/agent-bridge), and theme-agnostic shell, sync, and AI settings UI (/shell, /sync, /ai, /styles.css).",
   "publishConfig": {
     "access": "public"
