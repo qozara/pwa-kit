@@ -4,15 +4,16 @@ import path from 'path';
 export default defineConfig({
   resolve: {
     alias: {
-      '@qozara/pwa-update': path.resolve(__dirname, 'packages/pwa-update/src/index.ts'),
-      '@qozara/pwa-vite': path.resolve(__dirname, 'packages/pwa-vite/src/index.ts'),
-      '@qozara/pwa-agent-bridge': path.resolve(__dirname, 'packages/pwa-agent-bridge/src/index.ts'),
-      '@qozara/pwa-shell/sync': path.resolve(__dirname, 'packages/pwa-shell/src/sync/index.ts'),
-      '@qozara/pwa-shell/ai': path.resolve(__dirname, 'packages/pwa-shell/src/ai/index.ts'),
-      '@qozara/pwa-shell': path.resolve(__dirname, 'packages/pwa-shell/src/index.ts'),
+      '@qozara/pwa-kit/vite': path.resolve(__dirname, 'src/vite/index.ts'),
+      '@qozara/pwa-kit/update': path.resolve(__dirname, 'src/update/index.ts'),
+      '@qozara/pwa-kit/agent-bridge': path.resolve(__dirname, 'src/agent-bridge/index.ts'),
+      '@qozara/pwa-kit/sync': path.resolve(__dirname, 'src/shell/sync/index.ts'),
+      '@qozara/pwa-kit/ai': path.resolve(__dirname, 'src/shell/ai/index.ts'),
+      '@qozara/pwa-kit/shell': path.resolve(__dirname, 'src/shell/index.ts'),
+      '@qozara/pwa-kit': path.resolve(__dirname, 'src/index.ts'),
     },
   },
   test: {
-    include: ['packages/*/tests/**/*.test.{ts,tsx}'],
+    include: ['tests/**/*.test.{ts,tsx}'],
   },
 });

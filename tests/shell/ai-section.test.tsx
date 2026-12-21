@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { PWA_SHELL_ES } from '@qozara/pwa-shell';
-import { AiIntelligenceSection } from '@qozara/pwa-shell/ai';
+import { PWA_SHELL_ES } from '@qozara/pwa-kit/shell';
+import { AiIntelligenceSection } from '@qozara/pwa-kit/ai';
 
 afterEach(() => {
   cleanup();

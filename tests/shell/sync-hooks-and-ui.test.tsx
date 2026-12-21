@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, renderHook, act, cleanup } from '@testing-library/react';
-import { PWA_SHELL_ES } from '@qozara/pwa-shell';
+import { PWA_SHELL_ES } from '@qozara/pwa-kit/shell';
 import {
   useOnlineHeartbeat,
   useSyncOrchestrator,
@@ -9,7 +9,7 @@ import {
   SchemaRemediationModal,
   StorageConnectionSection,
   DatabaseRecoveryScreen,
-} from '@qozara/pwa-shell/sync';
+} from '@qozara/pwa-kit/sync';
 
 beforeEach(() => {
   vi.useRealTimers();

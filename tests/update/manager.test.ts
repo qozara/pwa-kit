@@ -7,7 +7,7 @@ import {
   DEFAULT_VISIBILITY_COOLDOWN_MS,
   type RegisterSWFn,
   type RegisterSWOptions,
-} from '../src/index.js';
+} from '../../src/update/index.js';
 
 interface MockServiceWorker extends EventTarget {
   state: ServiceWorkerState;

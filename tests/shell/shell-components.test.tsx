@@ -11,7 +11,7 @@ import {
   ConfirmDialogProvider,
   useConfirmDialog,
   OnlineRequiredDialog,
-} from '@qozara/pwa-shell';
+} from '@qozara/pwa-kit/shell';
 
 afterEach(() => {
   cleanup();

@@ -4,7 +4,7 @@ import {
   PWA_VERSION_FILENAME,
   PWA_VERSION_GLOB_IGNORES,
   PWA_VERCEL_NO_CACHE_HEADERS,
-} from '../src/plugin.js';
+} from '../../src/vite/plugin.js';
 
 function createMockMiddlewareHarness() {
   const middlewares: Array<(req: { url?: string }, res: MockRes, next: () => void) => void> = [];

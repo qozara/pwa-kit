@@ -15,7 +15,7 @@ import {
   registerWebMcpTools,
   sanitizeIosShortcutUrl,
   type AgentActionDescriptor,
-} from '@qozara/pwa-agent-bridge';
+} from '@qozara/pwa-kit/agent-bridge';
 
 const SAMPLE_ACTIONS: AgentActionDescriptor[] = [
   {

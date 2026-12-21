@@ -9,7 +9,7 @@ import {
   DeferredCommandQueue,
   defineAgentAction,
   encodeClipboardEnvelope,
-} from '@qozara/pwa-agent-bridge';
+} from '@qozara/pwa-kit/agent-bridge';
 
 describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred queue', () => {
   beforeEach(() => {

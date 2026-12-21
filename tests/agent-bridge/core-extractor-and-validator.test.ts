@@ -6,7 +6,7 @@ import {
   validateActionPayload,
   type JsonSchemaNode,
   type QozaraAgentEnvelope,
-} from '@qozara/pwa-agent-bridge';
+} from '@qozara/pwa-kit/agent-bridge';
 
 const TASK_SCHEMA: JsonSchemaNode = {
   type: 'object',

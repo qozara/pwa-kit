@@ -15,7 +15,7 @@ import {
   encodeClipboardEnvelope,
   useAgentBridge,
   type AgentActionDescriptor,
-} from '@qozara/pwa-agent-bridge';
+} from '@qozara/pwa-kit/agent-bridge';
 
 function collectLeafKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   const keys: string[] = [];
