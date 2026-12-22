@@ -5,6 +5,10 @@ export const AGENT_BRIDGE_EN: AgentBridgeLabels = {
     wizardTitle: 'External AI Agents & Shortcuts',
     wizardSubtitle:
       'Trigger local-first actions from your preferred AI assistant or OS workflow without sending your database to external servers.',
+    channelSelectorLabel: 'AI Assistant / Platform',
+    pasteToggleLabel: 'Show AI Paste button in header',
+    pasteToggleDesc:
+      'Keep a quick clipboard button in the main header to import AI commands with one tap.',
     recommendedBadge: 'Recommended for your device',
     copyPromptBtn: 'Copy AI Instructions',
     copiedPromptBtn: 'Copied to Clipboard!',

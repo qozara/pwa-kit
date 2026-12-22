@@ -6,6 +6,9 @@ export interface AgentBridgeLabels {
   common: {
     wizardTitle: string;
     wizardSubtitle: string;
+    channelSelectorLabel: string;
+    pasteToggleLabel: string;
+    pasteToggleDesc: string;
     recommendedBadge: string;
     copyPromptBtn: string;
     copiedPromptBtn: string;

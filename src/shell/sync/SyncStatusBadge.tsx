@@ -115,7 +115,7 @@ export function SyncStatusBadge({
           classNames?.trigger,
         )}
       >
-        <SyncGlyph state={state} size={15} />
+        <SyncGlyph state={state} size={20} />
         {showLabel ? (
           <span className={classNames?.label}>{copy.states[state]}</span>
         ) : null}

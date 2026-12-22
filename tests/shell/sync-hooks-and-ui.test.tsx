@@ -6,6 +6,7 @@ import {
   useOnlineHeartbeat,
   useSyncOrchestrator,
   SyncStatusBadge,
+  SyncGlyph,
   SchemaRemediationModal,
   StorageConnectionSection,
   DatabaseRecoveryScreen,
@@ -355,5 +356,28 @@ describe('@qozara/pwa-shell/sync UI components', () => {
 
     fireEvent.click(screen.getByTestId('qzs-db-recovery-reset'));
     expect(await screen.findByText('reset failed')).toBeTruthy();
+  });
+
+  it('renders distinct visible SVG glyphs for every sync state', () => {
+    const states = [
+      { state: 'local' as const, glyph: 'local' },
+      { state: 'idle' as const, glyph: 'synced' },
+      { state: 'synced' as const, glyph: 'synced' },
+      { state: 'syncing' as const, glyph: 'syncing' },
+      { state: 'offline' as const, glyph: 'offline' },
+      { state: 'waiting' as const, glyph: 'waiting' },
+      { state: 'error' as const, glyph: 'error' },
+      { state: 'auth_failed' as const, glyph: 'error' },
+    ];
+
+    for (const { state, glyph } of states) {
+      const { container, unmount } = render(<SyncGlyph state={state} />);
+      const svg = container.querySelector('svg');
+      expect(svg).not.toBeNull();
+      expect(svg?.getAttribute('data-sync-glyph')).toBe(glyph);
+      expect(svg?.getAttribute('width')).toBe('20');
+      expect(svg?.getAttribute('height')).toBe('20');
+      unmount();
+    }
   });
 });

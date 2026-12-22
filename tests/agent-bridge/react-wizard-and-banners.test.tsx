@@ -225,11 +225,15 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     expect(screen.queryByTestId('agent-wizard-prompt-fallback-pre')).toBeNull();
     expect(document.querySelector('pre')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('agent-wizard-tab-gemini'));
+    fireEvent.change(screen.getByTestId('agent-wizard-channel-select'), {
+      target: { value: 'gemini' },
+    });
     expect(screen.getByTestId('agent-wizard-copy-prompt-btn')).toBeDefined();
     expect(document.querySelector('pre')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('agent-wizard-tab-chatgpt_claude'));
+    fireEvent.change(screen.getByTestId('agent-wizard-channel-select'), {
+      target: { value: 'chatgpt_claude' },
+    });
     expect(screen.getByTestId('agent-wizard-copy-prompt-btn')).toBeDefined();
     expect(document.querySelector('pre')).toBeNull();
 
@@ -459,7 +463,7 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
     render(
       <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} enableDiagnostics={true}>
         <AgentIngressBanner />
-        <AgentPasteButton />
+        <AgentPasteButton alwaysShow />
         <AgentSetupWizard showDiagnostics={true} />
       </AgentBridgeProvider>
     );
@@ -584,7 +588,7 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
 
     render(
       <AgentBridgeProvider appId="quodo" appName="Quodo" actions={actions} enableDiagnostics={true}>
-        <AgentPasteButton />
+        <AgentPasteButton alwaysShow />
         <AgentSetupWizard showDiagnostics={true} />
       </AgentBridgeProvider>
     );
@@ -618,5 +622,43 @@ describe('@qozara/pwa-agent-bridge v3 React provider, panels, diagnostics gate, 
 
     // Clean up hanging auto-read promise cleanly
     pendingAuto.resolve?.('');
+  });
+
+  it('hides AgentPasteButton by default and toggles visibility persisted in localStorage via AgentSetupWizard', () => {
+    const actions: AgentActionDescriptor[] = [
+      defineAgentAction({
+        name: 'add_task',
+        title: 'Add Task',
+        description: 'Add a task',
+        inputSchema: { type: 'object', properties: { title: { type: 'string' } } },
+        execute: vi.fn(),
+      }),
+    ];
+
+    const { unmount } = render(
+      <AgentBridgeProvider appId="toggle-test" appName="Toggle Test" actions={actions}>
+        <AgentPasteButton />
+        <AgentSetupWizard />
+      </AgentBridgeProvider>
+    );
+
+    expect(screen.queryByTestId('agent-paste-btn')).toBeNull();
+    const toggle = screen.getByTestId('agent-paste-button-toggle');
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('agent-paste-btn')).toBeDefined();
+    expect(localStorage.getItem('qozara_agent_paste_btn_toggle-test_v1')).toBe('true');
+
+    unmount();
+    render(
+      <AgentBridgeProvider appId="toggle-test" appName="Toggle Test" actions={actions}>
+        <AgentPasteButton />
+        <AgentSetupWizard />
+      </AgentBridgeProvider>
+    );
+
+    expect(screen.getByTestId('agent-paste-btn')).toBeDefined();
   });
 });

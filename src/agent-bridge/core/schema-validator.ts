@@ -35,6 +35,76 @@ export function containsForbiddenKeys(value: unknown, depth = 0): boolean {
   return false;
 }
 
+export function canonicalizeKey(key: string): string {
+  return key.toLowerCase().replace(/[_\-\s]+/g, '');
+}
+
+/**
+ * Recursively maps flattened, underscore-stripped, or camelCase object keys (e.g.
+ * `proteing` -> `protein_g`, `carbsg` -> `carbs_g`, `fatg` -> `fat_g`) to their exact
+ * declared JSON Schema property keys when a unique canonical match exists.
+ * Never mutates the original object and never copies forbidden prototype keys.
+ */
+export function normalizePayloadKeys(
+  value: unknown,
+  schema: JsonSchemaNode,
+  depth = 0
+): unknown {
+  if (depth > MAX_SCHEMA_DEPTH) {
+    return value;
+  }
+
+  if (schema.type === 'array' && Array.isArray(value)) {
+    const itemSchema = schema.items;
+    return itemSchema ? value.map((item) => normalizePayloadKeys(item, itemSchema, depth + 1)) : value;
+  }
+
+  if (schema.type === 'object' && isPlainObject(value)) {
+    const knownProps = schema.properties ?? {};
+    const canonicalMap = new Map<string, string>();
+    const ambiguous = new Set<string>();
+
+    for (const propKey of Object.keys(knownProps)) {
+      const canon = canonicalizeKey(propKey);
+      if (canonicalMap.has(canon)) {
+        ambiguous.add(canon);
+      } else {
+        canonicalMap.set(canon, propKey);
+      }
+    }
+
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(value)) {
+      if (FORBIDDEN_OBJECT_KEYS.has(key)) {
+        result[key] = value[key];
+        continue;
+      }
+
+      let targetKey = key;
+      if (!Object.hasOwn(knownProps, key)) {
+        const canon = canonicalizeKey(key);
+        const mapped = !ambiguous.has(canon) ? canonicalMap.get(canon) : undefined;
+        if (mapped && !Object.hasOwn(value, mapped) && !Object.hasOwn(result, mapped)) {
+          targetKey = mapped;
+        }
+      }
+
+      const propSchema = Object.hasOwn(knownProps, targetKey)
+        ? knownProps[targetKey]
+        : schema.additionalProperties && typeof schema.additionalProperties === 'object'
+          ? schema.additionalProperties
+          : undefined;
+
+      result[targetKey] = propSchema
+        ? normalizePayloadKeys(value[key], propSchema, depth + 1)
+        : value[key];
+    }
+    return result;
+  }
+
+  return value;
+}
+
 export interface PayloadValidationResult {
   valid: boolean;
   errors: string[];

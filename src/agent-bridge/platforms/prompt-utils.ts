@@ -39,6 +39,24 @@ export function formatActionSpecs(
     .join('\n\n');
 }
 
+export function formatSampleEnvelopeExample(
+  config: BuildAgentPromptConfig,
+  prefix = 'qozara-cmd:v1:'
+): string {
+  const sampleAction = config.actions.find((a) => a.samplePayload !== undefined);
+  if (!sampleAction || !sampleAction.samplePayload) {
+    return '';
+  }
+  const sampleEnvelope = {
+    v: 1,
+    appId: config.appId,
+    cmdId: 'example-001',
+    action: sampleAction.name,
+    payload: sampleAction.samplePayload,
+  };
+  return `${prefix}${JSON.stringify(sampleEnvelope)}`;
+}
+
 export function formatPromptRulesSection(
   channel: Exclude<AgentChannelId, 'webmcp'>,
   options?: AgentPromptOptions
