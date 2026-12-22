@@ -59,6 +59,8 @@ export interface AgentBridgeContextValue {
   diagnostics: AgentDiagnosticsCollector;
   isDiagnosticsEnabled: boolean;
   autoReadClipboard: boolean;
+  isPasteButtonEnabled: boolean;
+  setPasteButtonEnabled: (enabled: boolean) => void;
   activeBanner: AgentIngressBannerState | null;
   dismissBanner: () => void;
   hasDeferredEnvelope: boolean;
@@ -80,6 +82,8 @@ export interface AgentBridgeProviderProps {
   isReady?: boolean;
   /** Automatically inspect the clipboard on mount, window focus, and visibilitychange. Defaults to true. */
   autoReadClipboard?: boolean;
+  /** Default visibility for `<AgentPasteButton />` when no user preference is saved. Defaults to false (hidden). */
+  defaultPasteButtonEnabled?: boolean;
   promptOptions?: AgentPromptOptions;
   labels?: DeepPartial<AgentBridgeLabels>;
   shareParamNames?: Partial<AndroidShareParamNames>;
@@ -153,6 +157,7 @@ export function AgentBridgeProvider({
   actions,
   isReady = true,
   autoReadClipboard = true,
+  defaultPasteButtonEnabled = false,
   promptOptions,
   labels: labelOverrides,
   shareParamNames,
@@ -248,6 +253,54 @@ export function AgentBridgeProvider({
   const urlParam = shareParamNames?.url ?? DEFAULT_ANDROID_SHARE_PARAMS.url;
 
   const [platform, setPlatform] = useState<AgentPlatformInfo>(() => detectAgentPlatform());
+  const pasteBtnStorageKey = `qozara_agent_paste_btn_${appId}_v1`;
+  const [isPasteButtonEnabled, setIsPasteButtonEnabledState] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return defaultPasteButtonEnabled;
+    try {
+      const stored = window.localStorage.getItem(pasteBtnStorageKey);
+      if (stored === 'true') return true;
+      if (stored === 'false') return false;
+    } catch {
+      // Storage unavailable (private mode / restricted context)
+    }
+    return defaultPasteButtonEnabled;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      setIsPasteButtonEnabledState(defaultPasteButtonEnabled);
+      return;
+    }
+    try {
+      const stored = window.localStorage.getItem(pasteBtnStorageKey);
+      if (stored === 'true') {
+        setIsPasteButtonEnabledState(true);
+        return;
+      }
+      if (stored === 'false') {
+        setIsPasteButtonEnabledState(false);
+        return;
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+    setIsPasteButtonEnabledState(defaultPasteButtonEnabled);
+  }, [pasteBtnStorageKey, defaultPasteButtonEnabled]);
+
+  const setPasteButtonEnabled = useCallback(
+    (enabled: boolean) => {
+      setIsPasteButtonEnabledState(enabled);
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(pasteBtnStorageKey, enabled ? 'true' : 'false');
+        } catch {
+          // Ignore storage write errors
+        }
+      }
+    },
+    [pasteBtnStorageKey]
+  );
+
   const [activeBanner, setActiveBanner] = useState<AgentIngressBannerState | null>(null);
   const [hasDeferredEnvelope, setHasDeferredEnvelope] = useState<boolean>(() =>
     dispatcher.hasDeferred()
@@ -653,6 +706,8 @@ export function AgentBridgeProvider({
       diagnostics,
       isDiagnosticsEnabled: enableDiagnostics,
       autoReadClipboard,
+      isPasteButtonEnabled,
+      setPasteButtonEnabled,
       activeBanner,
       dismissBanner,
       hasDeferredEnvelope,
@@ -674,12 +729,14 @@ export function AgentBridgeProvider({
       flushDeferredEnvelopes,
       getChannelPrompt,
       hasDeferredEnvelope,
+      isPasteButtonEnabled,
       isReady,
       mergedLabels,
       orderedChannels,
       pasteFromClipboard,
       platform,
       runSampleAction,
+      setPasteButtonEnabled,
       shortcutInspection.validUrl,
     ]
   );

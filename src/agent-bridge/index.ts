@@ -6,6 +6,8 @@ export {
   MAX_SCHEMA_DEPTH,
   isPlainObject,
   containsForbiddenKeys,
+  canonicalizeKey,
+  normalizePayloadKeys,
   validateActionPayload,
 } from './core/schema-validator.js';
 export type { PayloadValidationResult } from './core/schema-validator.js';

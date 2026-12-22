@@ -5,6 +5,10 @@ export const AGENT_BRIDGE_ES: AgentBridgeLabels = {
     wizardTitle: 'Agentes de IA Externos y Atajos',
     wizardSubtitle:
       'Ejecuta acciones locales desde tu asistente de IA favorito o flujo del sistema sin exponer tu base de datos.',
+    channelSelectorLabel: 'Asistente de IA / Plataforma',
+    pasteToggleLabel: 'Mostrar botón de pegar IA en la cabecera',
+    pasteToggleDesc:
+      'Muestra un acceso rápido en la cabecera principal para importar comandos de IA con un toque.',
     recommendedBadge: 'Recomendado para tu dispositivo',
     copyPromptBtn: 'Copiar Instrucciones de IA',
     copiedPromptBtn: '¡Copiado al portapapeles!',

@@ -18,6 +18,7 @@ export interface AgentSetupWizardClassNames {
   tabList?: string;
   tab?: string;
   tabActive?: string;
+  select?: string;
   panel?: string;
   primaryButton?: string;
   secondaryButton?: string;
@@ -77,6 +78,8 @@ export function AgentSetupWizard({
     labels: ctxLabels,
     diagnostics,
     isDiagnosticsEnabled,
+    isPasteButtonEnabled,
+    setPasteButtonEnabled,
     runSampleAction,
     getChannelPrompt,
   } = useAgentBridge();
@@ -222,47 +225,70 @@ export function AgentSetupWizard({
         </p>
       </div>
 
-      {/* OS-Ordered Channel Selector */}
-      <div
-        role="tablist"
-        aria-label={labels.common.wizardTitle}
-        className={classNames?.tabList ?? 'grid grid-cols-2 gap-2'}
-      >
-        {visibleChannels.map((ch, idx) => {
-          const isSelected = ch === selectedChannel;
-          return (
-            <button
-              key={ch}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              data-testid={`agent-wizard-tab-${ch}`}
-              onClick={() => {
-                setSelectedChannel(ch);
-                setCopyFallbackMessage(null);
-              }}
-              className={
-                isSelected
-                  ? (classNames?.tabActive ??
-                    'flex flex-col items-start gap-0.5 rounded-lg border border-sky-500 bg-sky-500/15 p-2.5 text-left font-medium')
-                  : (classNames?.tab ??
-                    'flex flex-col items-start gap-0.5 rounded-lg border border-current/15 p-2.5 text-left opacity-80 transition hover:opacity-100')
-              }
-            >
-              {idx === 0 && (
-                <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-400">
-                  {labels.common.recommendedBadge}
-                </span>
-              )}
-              <span className="text-xs font-semibold">{getChannelTitle(ch)}</span>
-            </button>
-          );
-        })}
+      {/* Header Paste Button Visibility Toggle (Hidden by default) */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-current/15 bg-current/[0.03] px-3.5 py-2.5">
+        <div className="min-w-0 space-y-0.5">
+          <div className="text-xs font-semibold">{labels.common.pasteToggleLabel}</div>
+          <p className="text-[11px] opacity-75 leading-snug">{labels.common.pasteToggleDesc}</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isPasteButtonEnabled}
+          aria-label={labels.common.pasteToggleLabel}
+          data-testid="agent-paste-button-toggle"
+          onClick={() => setPasteButtonEnabled(!isPasteButtonEnabled)}
+          style={{
+            backgroundColor: isPasteButtonEnabled
+              ? 'var(--qozara-accent, #0ea5e9)'
+              : 'var(--qozara-border, #64748b)',
+          }}
+          className="relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+        >
+          <span
+            aria-hidden="true"
+            className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+              isPasteButtonEnabled ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
       </div>
+
+      {/* Compact OS-Ordered Channel Selector Dropdown */}
+      <label className="block space-y-1.5">
+        <span className="block text-xs font-semibold opacity-90">
+          {labels.common.channelSelectorLabel}
+        </span>
+        <select
+          data-testid="agent-wizard-channel-select"
+          value={selectedChannel}
+          onChange={(e) => {
+            setSelectedChannel(e.target.value as AgentChannelId);
+            setCopyFallbackMessage(null);
+          }}
+          style={{
+            borderColor: 'var(--qozara-border, rgba(148,163,184,0.4))',
+            backgroundColor: 'var(--qozara-surface, transparent)',
+            color: 'var(--qozara-fg, inherit)',
+          }}
+          className={
+            classNames?.select ??
+            'min-h-[44px] w-full rounded-xl border px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-sky-500'
+          }
+        >
+          {visibleChannels.map((ch, idx) => (
+            <option key={ch} value={ch}>
+              {getChannelTitle(ch)}
+              {idx === 0 ? ` (${labels.common.recommendedBadge})` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
 
       {/* Active Channel Panel */}
       <div
-        role="tabpanel"
+        role="region"
+        aria-label={getChannelTitle(selectedChannel)}
         className={
           classNames?.panel ??
           'space-y-3 rounded-xl border border-current/15 bg-current/[0.03] p-3.5'

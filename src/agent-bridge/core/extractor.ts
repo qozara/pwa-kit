@@ -92,7 +92,24 @@ export function parseEnvelopeCandidate(
     Object.hasOwn(parsed, 'action') && typeof parsed.action === 'string'
       ? parsed.action.trim()
       : '';
-  const payload = Object.hasOwn(parsed, 'payload') ? parsed.payload : undefined;
+  let payload: unknown = Object.hasOwn(parsed, 'payload') ? parsed.payload : undefined;
+
+  // Recover gracefully when smaller/local LLMs emit action parameters flat at envelope root
+  // instead of nesting them under "payload": {...}.
+  if (payload === undefined) {
+    const metadataKeys = new Set(['v', 'appId', 'cmdId', 'ts', 'action', 'payload']);
+    const synthesized: Record<string, unknown> = {};
+    let hasSynthesizedKey = false;
+    for (const key of Object.keys(parsed)) {
+      if (!metadataKeys.has(key) && parsed[key] !== undefined) {
+        synthesized[key] = parsed[key];
+        hasSynthesizedKey = true;
+      }
+    }
+    if (hasSynthesizedKey) {
+      payload = synthesized;
+    }
+  }
 
   if (
     (v !== undefined && v !== 1 && v !== '1') ||

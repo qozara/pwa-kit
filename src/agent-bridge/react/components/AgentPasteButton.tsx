@@ -9,16 +9,19 @@ export interface AgentPasteButtonClassNames {
 
 export interface AgentPasteButtonProps {
   label?: string;
+  /** Override user visibility setting and always render the button. Defaults to false. */
+  alwaysShow?: boolean;
   classNames?: AgentPasteButtonClassNames;
   testId?: string;
 }
 
 export function AgentPasteButton({
   label,
+  alwaysShow = false,
   classNames,
   testId = 'agent-paste-btn',
 }: AgentPasteButtonProps) {
-  const { pasteFromClipboard, labels } = useAgentBridge();
+  const { pasteFromClipboard, isPasteButtonEnabled, labels } = useAgentBridge();
   const [isBusy, setIsBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,6 +77,14 @@ export function AgentPasteButton({
       }
     }
   };
+
+  if (!alwaysShow && !isPasteButtonEnabled) {
+    return null;
+  }
+
+  if (!alwaysShow && !isPasteButtonEnabled) {
+    return null;
+  }
 
   return (
     <div className={classNames?.wrapper ?? 'relative inline-flex items-center'}>

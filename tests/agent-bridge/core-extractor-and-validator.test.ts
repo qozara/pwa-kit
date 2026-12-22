@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  AgentCommandDispatcher,
+  defineAgentAction,
   encodeAgentUrlHash,
   encodeClipboardEnvelope,
   extractAgentEnvelope,
+  normalizePayloadKeys,
   validateActionPayload,
   type JsonSchemaNode,
   type QozaraAgentEnvelope,
@@ -194,6 +197,76 @@ describe('@qozara/pwa-agent-bridge core extractor & schema validator', () => {
     expect(extractAgentEnvelope('Hello {name}, remember to hydrate', 'quodo')).toMatchObject({
       ok: false,
       code: 'ENVELOPE_NOT_FOUND',
+    });
+  });
+
+  it('recovers flattened envelopes and normalizes stripped underscores in action names and payload keys', async () => {
+    const MEAL_SCHEMA: JsonSchemaNode = {
+      type: 'object',
+      required: ['items'],
+      additionalProperties: false,
+      properties: {
+        mealType: { type: 'string' },
+        date: { type: 'string', maxLength: 10 },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            required: ['name', 'calories'],
+            additionalProperties: false,
+            properties: {
+              name: { type: 'string' },
+              quantity: { type: 'number' },
+              unit: { type: 'string' },
+              calories: { type: 'number' },
+              protein_g: { type: 'number' },
+              carbs_g: { type: 'number' },
+              fat_g: { type: 'number' },
+            },
+          },
+        },
+      },
+    };
+
+    const raw =
+      'qozara-cmd:v1:{"v":1,"appId":"quomida","cmdId":"a6f84b8e-7d5c-4f29-9b2a-3f7f9c3d2a98","action":"logmeal","date":"2026-12-22","items":[{"name":"Milanesas","quantity":1000,"unit":"g","calories":500,"proteing":30,"carbsg":20,"fatg":25},{"name":"Puré","quantity":500,"unit":"g","calories":350,"proteing":5,"carbsg":70,"fatg":2},{"name":"Papas fritas","quantity":500,"unit":"g","calories":400,"proteing":3,"carbsg":80,"fatg":35}]}';
+
+    const extracted = extractAgentEnvelope(raw, 'quomida');
+    expect(extracted.ok).toBe(true);
+    if (!extracted.ok) return;
+    expect(extracted.envelope.action).toBe('logmeal');
+    expect(extracted.envelope.payload.date).toBe('2026-12-22');
+
+    const normalized = normalizePayloadKeys(extracted.envelope.payload, MEAL_SCHEMA);
+    expect(validateActionPayload(MEAL_SCHEMA, normalized).valid).toBe(true);
+
+    let executedPayload: Record<string, unknown> | null = null;
+    const dispatcher = new AgentCommandDispatcher({
+      appId: 'quomida',
+      actions: [
+        defineAgentAction({
+          name: 'log_meal',
+          title: 'Log Meal',
+          description: 'Log meal items',
+          inputSchema: MEAL_SCHEMA,
+          execute: (payload) => {
+            executedPayload = payload;
+          },
+        }),
+      ],
+    });
+
+    const result = await dispatcher.dispatchRawInput(raw, 'clipboard');
+    expect(result.status).toBe('executed');
+    expect(result.action).toBe('log_meal');
+    expect(executedPayload).toEqual({
+      date: '2026-12-22',
+      items: [
+        { name: 'Milanesas', quantity: 1000, unit: 'g', calories: 500, protein_g: 30, carbs_g: 20, fat_g: 25 },
+        { name: 'Puré', quantity: 500, unit: 'g', calories: 350, protein_g: 5, carbs_g: 70, fat_g: 2 },
+        { name: 'Papas fritas', quantity: 500, unit: 'g', calories: 400, protein_g: 3, carbs_g: 80, fat_g: 35 },
+      ],
     });
   });
 });

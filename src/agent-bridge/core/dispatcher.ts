@@ -9,7 +9,11 @@ import type {
 import { DeferredCommandQueue, type StoredDeferredItem } from './deferred-queue.js';
 import { extractAgentEnvelope } from './extractor.js';
 import { AgentReplayStore } from './replay-store.js';
-import { validateActionPayload } from './schema-validator.js';
+import {
+  canonicalizeKey,
+  normalizePayloadKeys,
+  validateActionPayload,
+} from './schema-validator.js';
 
 export interface AgentCommandDispatcherConfig {
   appId: string;
@@ -138,7 +142,10 @@ export class AgentCommandDispatcher {
       }
     }
 
-    const actionDesc = this.actions.find((a) => a.name === envelope.action);
+    const requestedActionCanon = canonicalizeKey(envelope.action);
+    const actionDesc =
+      this.actions.find((a) => a.name === envelope.action) ??
+      this.actions.find((a) => canonicalizeKey(a.name) === requestedActionCanon);
     if (!actionDesc) {
       const message = `Unknown action "${envelope.action}"`;
       this.diagnostics?.emit({
@@ -162,7 +169,8 @@ export class AgentCommandDispatcher {
       };
     }
 
-    const validation = validateActionPayload(actionDesc.inputSchema, envelope.payload);
+    const normalizedPayload = normalizePayloadKeys(envelope.payload, actionDesc.inputSchema);
+    const validation = validateActionPayload(actionDesc.inputSchema, normalizedPayload);
     if (!validation.valid) {
       const message = validation.errors.join('; ');
       this.diagnostics?.emit({
@@ -172,9 +180,9 @@ export class AgentCommandDispatcher {
         message,
         details: {
           cmdId: envelope.cmdId,
-          action: envelope.action,
+          action: actionDesc.name,
           validationErrors: validation.errors,
-          payloadShape: summarizePayloadStructure(envelope.payload),
+          payloadShape: summarizePayloadStructure(normalizedPayload),
         },
       });
       return {
@@ -182,40 +190,49 @@ export class AgentCommandDispatcher {
         code: 'SCHEMA_VALIDATION_FAILED',
         message,
         source,
-        action: envelope.action,
+        action: actionDesc.name,
         cmdId: envelope.cmdId,
         validationErrors: validation.errors,
       };
     }
 
+    const normalizedEnvelope: QozaraAgentEnvelope =
+      actionDesc.name === envelope.action && normalizedPayload === envelope.payload
+        ? envelope
+        : {
+            ...envelope,
+            action: actionDesc.name,
+            payload: normalizedPayload as Record<string, unknown>,
+          };
+
     // Declarative readiness deferral so host actions never duplicate boilerplate checks
     if (!this.isReady && source !== 'self_test') {
-      this.deferredQueue.enqueue({ envelope, source, reason: 'bridge_not_ready' });
+      this.deferredQueue.enqueue({ envelope: normalizedEnvelope, source, reason: 'bridge_not_ready' });
       this.diagnostics?.emit({
         level: 'info',
         code: 'COMMAND_DEFERRED',
         source,
-        message: `Deferred action "${envelope.action}" until bridge is ready`,
-        details: { cmdId: envelope.cmdId, action: envelope.action, reason: 'bridge_not_ready' },
+        message: `Deferred action "${normalizedEnvelope.action}" until bridge is ready`,
+        details: { cmdId: normalizedEnvelope.cmdId, action: normalizedEnvelope.action, reason: 'bridge_not_ready' },
       });
       return {
         status: 'deferred',
-        action: envelope.action,
-        cmdId: envelope.cmdId,
+        action: normalizedEnvelope.action,
+        cmdId: normalizedEnvelope.cmdId,
         source,
         reason: 'bridge_not_ready',
       };
     }
 
-    this.inFlightCmdIds.add(envelope.cmdId);
+    this.inFlightCmdIds.add(normalizedEnvelope.cmdId);
     let wasDeferred = false;
     let deferReason: string | undefined;
 
     try {
-      await actionDesc.execute(envelope.payload, {
+      await actionDesc.execute(normalizedEnvelope.payload, {
         source,
-        cmdId: envelope.cmdId,
-        envelope,
+        cmdId: normalizedEnvelope.cmdId,
+        envelope: normalizedEnvelope,
         defer: (reason?: string) => {
           wasDeferred = true;
           deferReason = reason;
@@ -229,9 +246,9 @@ export class AgentCommandDispatcher {
         source,
         message,
         details: {
-          cmdId: envelope.cmdId,
-          action: envelope.action,
-          payloadShape: summarizePayloadStructure(envelope.payload),
+          cmdId: normalizedEnvelope.cmdId,
+          action: normalizedEnvelope.action,
+          payloadShape: summarizePayloadStructure(normalizedEnvelope.payload),
         },
         cause: err,
       });
@@ -240,37 +257,37 @@ export class AgentCommandDispatcher {
         code: 'ACTION_EXECUTION_FAILED',
         message,
         source,
-        action: envelope.action,
-        cmdId: envelope.cmdId,
+        action: normalizedEnvelope.action,
+        cmdId: normalizedEnvelope.cmdId,
       };
     } finally {
-      this.inFlightCmdIds.delete(envelope.cmdId);
+      this.inFlightCmdIds.delete(normalizedEnvelope.cmdId);
     }
 
     if (wasDeferred) {
-      this.deferredQueue.enqueue({ envelope, source, reason: deferReason });
+      this.deferredQueue.enqueue({ envelope: normalizedEnvelope, source, reason: deferReason });
       this.diagnostics?.emit({
         level: 'info',
         code: 'COMMAND_DEFERRED',
         source,
-        message: `Action "${envelope.action}" requested deferral`,
+        message: `Action "${normalizedEnvelope.action}" requested deferral`,
         details: {
-          cmdId: envelope.cmdId,
-          action: envelope.action,
+          cmdId: normalizedEnvelope.cmdId,
+          action: normalizedEnvelope.action,
           ...(deferReason ? { reason: deferReason } : {}),
         },
       });
       return {
         status: 'deferred',
-        action: envelope.action,
-        cmdId: envelope.cmdId,
+        action: normalizedEnvelope.action,
+        cmdId: normalizedEnvelope.cmdId,
         source,
         ...(deferReason ? { reason: deferReason } : {}),
       };
     }
 
     if (!skipReplayCheck) {
-      this.replayStore.markConsumed(envelope.cmdId);
+      this.replayStore.markConsumed(normalizedEnvelope.cmdId);
     }
 
     if (this.diagnostics?.shouldEmit('info')) {
@@ -278,19 +295,19 @@ export class AgentCommandDispatcher {
         level: 'info',
         code: 'COMMAND_EXECUTED',
         source,
-        message: `Executed action "${envelope.action}"`,
+        message: `Executed action "${normalizedEnvelope.action}"`,
         details: {
-          cmdId: envelope.cmdId,
-          action: envelope.action,
-          payloadShape: summarizePayloadStructure(envelope.payload),
+          cmdId: normalizedEnvelope.cmdId,
+          action: normalizedEnvelope.action,
+          payloadShape: summarizePayloadStructure(normalizedEnvelope.payload),
         },
       });
     }
 
     return {
       status: 'executed',
-      action: envelope.action,
-      cmdId: envelope.cmdId,
+      action: normalizedEnvelope.action,
+      cmdId: normalizedEnvelope.cmdId,
       source,
     };
   }
