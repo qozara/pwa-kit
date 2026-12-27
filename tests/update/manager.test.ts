@@ -599,4 +599,47 @@ describe('PwaUpdateManager', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(onReload).not.toHaveBeenCalled();
   });
+
+  it('does not trigger update prompt on first-ever service worker install when no prior worker exists', () => {
+    const installingWorker = createMockWorker('installing');
+    const reg = createMockRegistration({ installing: installingWorker, active: null, waiting: null });
+    const container = mockServiceWorkerContainer(reg);
+    container.controller = null as unknown as ServiceWorker;
+
+    const onUpdateAvailable = vi.fn();
+    const manager = createTrackedManager({
+      currentVersion: '1eb02d8',
+      onUpdateAvailable,
+    });
+
+    manager.register(
+      vi.fn((options) => {
+        options?.onRegisteredSW?.('/sw.js', reg as unknown as ServiceWorkerRegistration);
+        return vi.fn().mockResolvedValue(undefined);
+      })
+    );
+
+    // Browser places newly installed first SW into waiting before activating it
+    reg.waiting = installingWorker;
+    reg.installing = null;
+    installingWorker.state = 'installed';
+    installingWorker.dispatchEvent(new Event('statechange'));
+
+    expect(manager.getSnapshot().needRefresh).toBe(false);
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+
+    // Also verify onRegisteredSW directly with waiting worker and no controller/active worker
+    const freshManager = createTrackedManager({
+      currentVersion: '1eb02d8',
+      onUpdateAvailable,
+    });
+    freshManager.register(
+      vi.fn((options) => {
+        options?.onRegisteredSW?.('/sw.js', reg as unknown as ServiceWorkerRegistration);
+        return vi.fn().mockResolvedValue(undefined);
+      })
+    );
+    expect(freshManager.getSnapshot().needRefresh).toBe(false);
+    expect(onUpdateAvailable).not.toHaveBeenCalled();
+  });
 });

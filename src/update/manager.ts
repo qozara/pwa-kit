@@ -218,7 +218,6 @@ export class PwaUpdateManager {
         return;
       }
       const hasExistingWorker =
-        registration.waiting === worker ||
         Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
         Boolean(registration.active && registration.active !== worker);
 
@@ -448,7 +447,12 @@ export class PwaUpdateManager {
         this.swRegistration = registration;
         this.bindRegistrationListeners(registration);
         if (registration.waiting) {
-          this.notifyUpdateAvailable({ requiresHardReloadRecovery: false });
+          const hasPriorWorker =
+            Boolean(typeof navigator !== 'undefined' && navigator.serviceWorker?.controller) ||
+            Boolean(registration.active && registration.active !== registration.waiting);
+          if (hasPriorWorker) {
+            this.notifyUpdateAvailable({ requiresHardReloadRecovery: false });
+          }
         }
       },
       onNeedRefresh: () => {
