@@ -30,9 +30,24 @@ export type ExtractEnvelopeResult =
   | ExtractEnvelopeFailure;
 
 const CURLY_DOUBLE_QUOTES_RE = /[\u201C\u201D\u201E\u201F\u2033\u2036]/g;
+const MISSING_KEY_QUOTE_RE = /([{,]\s*)([A-Za-z_][A-Za-z0-9_-]*)"(\s*:)/g;
+const UNQUOTED_KEY_RE = /([{,]\s*)([A-Za-z_][A-Za-z0-9_-]*)(\s*:)/g;
+const TRAILING_COMMA_RE = /,(\s*[}\]])/g;
 
 export function normalizeCurlyDoubleQuotes(text: string): string {
   return text.replace(CURLY_DOUBLE_QUOTES_RE, '"');
+}
+
+/**
+ * Best-effort fallback repair for minor JSON typos commonly emitted by local/mobile LLMs
+ * (smart curly quotes, missing opening quote on object keys like `unit":"g"`, unquoted
+ * object keys, and trailing commas). Invoked only when strict `JSON.parse()` fails.
+ */
+export function repairCommonLlmJsonTypos(text: string): string {
+  return normalizeCurlyDoubleQuotes(text)
+    .replace(MISSING_KEY_QUOTE_RE, '$1"$2"$3')
+    .replace(UNQUOTED_KEY_RE, '$1"$2"$3')
+    .replace(TRAILING_COMMA_RE, '$1');
 }
 
 function fnv1a32Hex(input: string): string {
@@ -161,10 +176,10 @@ function tryParseJsonEnvelope(
     const parsed: unknown = JSON.parse(jsonText);
     return parseEnvelopeCandidate(parsed, expectedAppId);
   } catch (err) {
-    if (CURLY_DOUBLE_QUOTES_RE.test(jsonText)) {
-      CURLY_DOUBLE_QUOTES_RE.lastIndex = 0;
+    const repaired = repairCommonLlmJsonTypos(jsonText);
+    if (repaired !== jsonText) {
       try {
-        const normalized: unknown = JSON.parse(normalizeCurlyDoubleQuotes(jsonText));
+        const normalized: unknown = JSON.parse(repaired);
         return parseEnvelopeCandidate(normalized, expectedAppId);
       } catch {
         // Fall through to original parse error reporting
@@ -249,7 +264,9 @@ export function extractAgentEnvelope(
         cause: uriError,
       };
     } else if (decodedToken.startsWith('{')) {
-      const balanced = extractFirstBalancedJsonObject(decodedToken);
+      const balanced =
+        extractFirstBalancedJsonObject(decodedToken) ??
+        extractFirstBalancedJsonObject(repairCommonLlmJsonTypos(decodedToken));
       if (balanced) {
         const direct = tryParseJsonEnvelope(balanced, expectedAppId);
         if (direct.ok || direct.reason === 'app_mismatch') return direct;
@@ -287,7 +304,9 @@ export function extractAgentEnvelope(
   if (prefixIndex !== -1) {
     const afterPrefix = trimmed.slice(prefixIndex + AGENT_CLIPBOARD_PREFIX.length).trim();
     if (afterPrefix.startsWith('{')) {
-      const balanced = extractFirstBalancedJsonObject(afterPrefix);
+      const balanced =
+        extractFirstBalancedJsonObject(afterPrefix) ??
+        extractFirstBalancedJsonObject(repairCommonLlmJsonTypos(afterPrefix));
       if (balanced) {
         const res = tryParseJsonEnvelope(balanced, expectedAppId);
         if (res.ok || res.reason === 'app_mismatch') return res;
@@ -351,7 +370,10 @@ export function extractAgentEnvelope(
   let braceAttempts = 0;
   while (bracePos !== -1 && braceAttempts < 8) {
     braceAttempts += 1;
-    const balanced = extractFirstBalancedJsonObject(trimmed.slice(bracePos));
+    const slice = trimmed.slice(bracePos);
+    const balanced =
+      extractFirstBalancedJsonObject(slice) ??
+      extractFirstBalancedJsonObject(repairCommonLlmJsonTypos(slice));
     if (balanced) {
       const res = tryParseJsonEnvelope(balanced, expectedAppId);
       if (res.ok || res.reason === 'app_mismatch') return res;
