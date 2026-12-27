@@ -895,6 +895,25 @@
   outline-offset: 2px;
 }
 
+.qzs-paste-feedback {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 40;
+  margin-top: 0.375rem;
+  width: max-content;
+  max-width: 18rem;
+  border-radius: var(--qozara-radius-sm);
+  border: 1px solid var(--qozara-border);
+  background: var(--qozara-surface-elevated, var(--qozara-surface));
+  color: var(--qozara-fg);
+  padding: 0.4rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: var(--qozara-shadow-lg);
+}
+
 .qzs-sr-only {
   position: absolute;
   width: 1px;

@@ -82,10 +82,6 @@ export function AgentPasteButton({
     return null;
   }
 
-  if (!alwaysShow && !isPasteButtonEnabled) {
-    return null;
-  }
-
   return (
     <div className={classNames?.wrapper ?? 'relative inline-flex items-center'}>
       <button
@@ -108,10 +104,7 @@ export function AgentPasteButton({
         <span
           role="status"
           data-testid="agent-paste-feedback"
-          className={
-            classNames?.feedback ??
-            'absolute top-full right-0 z-40 mt-1.5 w-max max-w-xs rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-800 shadow-lg dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100'
-          }
+          className={classNames?.feedback ?? 'qzs-paste-feedback'}
         >
           {feedback}
         </span>

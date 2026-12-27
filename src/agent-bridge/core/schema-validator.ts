@@ -102,6 +102,19 @@ export function normalizePayloadKeys(
     return result;
   }
 
+  if (schema.type === 'string' && Array.isArray(schema.enum) && typeof value === 'string') {
+    if (schema.enum.includes(value)) {
+      return value;
+    }
+    const canonVal = canonicalizeKey(value);
+    const matches = schema.enum.filter(
+      (entry): entry is string => typeof entry === 'string' && canonicalizeKey(entry) === canonVal
+    );
+    if (matches.length === 1) {
+      return matches[0];
+    }
+  }
+
   return value;
 }
 

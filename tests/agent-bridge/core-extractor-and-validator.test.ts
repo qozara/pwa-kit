@@ -269,4 +269,82 @@ describe('@qozara/pwa-agent-bridge core extractor & schema validator', () => {
       ],
     });
   });
+
+  it('repairs missing opening quote on object keys, unquoted keys, trailing commas, and normalizes underscore-stripped enums', async () => {
+    const QUOMIDA_MEAL_SCHEMA: JsonSchemaNode = {
+      type: 'object',
+      required: ['items'],
+      additionalProperties: false,
+      properties: {
+        mealType: {
+          type: 'string',
+          enum: ['meal_breakfast', 'meal_lunch', 'meal_dinner', 'meal_snack'],
+        },
+        date: { type: 'string', maxLength: 10 },
+        items: {
+          type: 'array',
+          minItems: 1,
+          items: {
+            type: 'object',
+            required: ['foodQuery'],
+            additionalProperties: false,
+            properties: {
+              foodQuery: { type: 'string', minLength: 1 },
+              quantity: { type: 'number' },
+              unit: { type: 'string' },
+            },
+          },
+        },
+      },
+    };
+
+    // Exact clipboard payload observed in UAT: missing opening quote on unit":"g" + mealdinner + logmeal
+    const uatRaw =
+      'qozara-cmd:v1:{"v":1,"appId":"quomida","cmdId":"a1b2c3d4e5f6","action":"logmeal","payload":{"mealType":"mealdinner","date":"2026-12-27","items":[{"foodQuery":"salchicha","quantity":100,unit":"g"}]}}';
+
+    const extracted = extractAgentEnvelope(uatRaw, 'quomida');
+    expect(extracted.ok).toBe(true);
+
+    let executedPayload: Record<string, unknown> | null = null;
+    const dispatcher = new AgentCommandDispatcher({
+      appId: 'quomida',
+      actions: [
+        defineAgentAction({
+          name: 'log_meal',
+          title: 'Log Meal',
+          description: 'Log meal items',
+          inputSchema: QUOMIDA_MEAL_SCHEMA,
+          execute: (payload) => {
+            executedPayload = payload;
+          },
+        }),
+      ],
+    });
+
+    const res = await dispatcher.dispatchRawInput(uatRaw, 'clipboard');
+    expect(res.status).toBe('executed');
+    expect(res.action).toBe('log_meal');
+    expect(executedPayload).toEqual({
+      mealType: 'meal_dinner',
+      date: '2026-12-27',
+      items: [{ foodQuery: 'salchicha', quantity: 100, unit: 'g' }],
+    });
+
+    // Unquoted keys + trailing commas
+    const unquotedRaw =
+      'qozara-cmd:v1:{appId:"quomida",cmdId:"unq-1",action:"logmeal",payload:{mealType:"mealbreakfast",items:[{foodQuery:"pan",quantity:2,unit:"slice",},],},}';
+    const unquotedRes = await dispatcher.dispatchRawInput(unquotedRaw, 'clipboard');
+    expect(unquotedRes.status).toBe('executed');
+    expect(executedPayload).toEqual({
+      mealType: 'meal_breakfast',
+      items: [{ foodQuery: 'pan', quantity: 2, unit: 'slice' }],
+    });
+
+    // Genuinely corrupt JSON still fails cleanly with INVALID_JSON_SYNTAX
+    const corrupt = extractAgentEnvelope('qozara-cmd:v1:{"action":"log_meal", broken', 'quomida');
+    expect(corrupt).toMatchObject({
+      ok: false,
+      code: 'INVALID_JSON_SYNTAX',
+    });
+  });
 });
