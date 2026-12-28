@@ -39,22 +39,28 @@ export function formatActionSpecs(
     .join('\n\n');
 }
 
+export function formatSampleEnvelopeExamples(
+  config: BuildAgentPromptConfig,
+  prefix = 'qozara-cmd:v1:'
+): string[] {
+  return config.actions
+    .filter((a) => a.samplePayload !== undefined)
+    .map((action) => {
+      const sampleEnvelope = {
+        v: 1,
+        appId: config.appId,
+        action: action.name,
+        payload: action.samplePayload,
+      };
+      return `${prefix}${JSON.stringify(sampleEnvelope)}`;
+    });
+}
+
 export function formatSampleEnvelopeExample(
   config: BuildAgentPromptConfig,
   prefix = 'qozara-cmd:v1:'
 ): string {
-  const sampleAction = config.actions.find((a) => a.samplePayload !== undefined);
-  if (!sampleAction || !sampleAction.samplePayload) {
-    return '';
-  }
-  const sampleEnvelope = {
-    v: 1,
-    appId: config.appId,
-    cmdId: 'example-001',
-    action: sampleAction.name,
-    payload: sampleAction.samplePayload,
-  };
-  return `${prefix}${JSON.stringify(sampleEnvelope)}`;
+  return formatSampleEnvelopeExamples(config, prefix)[0] ?? '';
 }
 
 export function formatPromptRulesSection(

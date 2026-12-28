@@ -11,9 +11,40 @@ import { extractAgentEnvelope } from './extractor.js';
 import { AgentReplayStore } from './replay-store.js';
 import {
   canonicalizeKey,
+  isPlainObject,
   normalizePayloadKeys,
   validateActionPayload,
 } from './schema-validator.js';
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  }
+  if (isPlainObject(value)) {
+    const keys = Object.keys(value).sort();
+    const entries = keys
+      .filter((k) => value[k] !== undefined)
+      .map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k])}`);
+    return `{${entries.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function fnv1a32Hex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+function computeReplayKey(envelope: Pick<QozaraAgentEnvelope, 'cmdId' | 'action' | 'payload'>): string {
+  const fingerprint = fnv1a32Hex(
+    canonicalJson({ action: envelope.action, payload: envelope.payload })
+  );
+  return `${envelope.cmdId}:${fingerprint}`;
+}
 
 export interface AgentCommandDispatcherConfig {
   appId: string;
@@ -124,24 +155,6 @@ export class AgentCommandDispatcher {
       };
     }
 
-    if (!skipReplayCheck) {
-      if (this.inFlightCmdIds.has(envelope.cmdId) || this.replayStore.hasConsumed(envelope.cmdId)) {
-        this.diagnostics?.emit({
-          level: 'warn',
-          code: 'COMMAND_REPLAYED',
-          source,
-          message: `Ignored duplicate command "${envelope.cmdId}"`,
-          details: { cmdId: envelope.cmdId, action: envelope.action },
-        });
-        return {
-          status: 'replayed',
-          action: envelope.action,
-          cmdId: envelope.cmdId,
-          source,
-        };
-      }
-    }
-
     const requestedActionCanon = canonicalizeKey(envelope.action);
     const actionDesc =
       this.actions.find((a) => a.name === envelope.action) ??
@@ -205,6 +218,26 @@ export class AgentCommandDispatcher {
             payload: normalizedPayload as Record<string, unknown>,
           };
 
+    const replayKey = computeReplayKey(normalizedEnvelope);
+
+    if (!skipReplayCheck) {
+      if (this.inFlightCmdIds.has(replayKey) || this.replayStore.hasConsumed(replayKey)) {
+        this.diagnostics?.emit({
+          level: 'warn',
+          code: 'COMMAND_REPLAYED',
+          source,
+          message: `Ignored duplicate command "${normalizedEnvelope.cmdId}"`,
+          details: { cmdId: normalizedEnvelope.cmdId, action: normalizedEnvelope.action },
+        });
+        return {
+          status: 'replayed',
+          action: normalizedEnvelope.action,
+          cmdId: normalizedEnvelope.cmdId,
+          source,
+        };
+      }
+    }
+
     // Declarative readiness deferral so host actions never duplicate boilerplate checks
     if (!this.isReady && source !== 'self_test') {
       this.deferredQueue.enqueue({ envelope: normalizedEnvelope, source, reason: 'bridge_not_ready' });
@@ -224,7 +257,7 @@ export class AgentCommandDispatcher {
       };
     }
 
-    this.inFlightCmdIds.add(normalizedEnvelope.cmdId);
+    this.inFlightCmdIds.add(replayKey);
     let wasDeferred = false;
     let deferReason: string | undefined;
 
@@ -261,7 +294,7 @@ export class AgentCommandDispatcher {
         cmdId: normalizedEnvelope.cmdId,
       };
     } finally {
-      this.inFlightCmdIds.delete(normalizedEnvelope.cmdId);
+      this.inFlightCmdIds.delete(replayKey);
     }
 
     if (wasDeferred) {
@@ -287,7 +320,7 @@ export class AgentCommandDispatcher {
     }
 
     if (!skipReplayCheck) {
-      this.replayStore.markConsumed(normalizedEnvelope.cmdId);
+      this.replayStore.markConsumed(replayKey);
     }
 
     if (this.diagnostics?.shouldEmit('info')) {
@@ -346,7 +379,8 @@ export class AgentCommandDispatcher {
         const newlyDeferred = this.deferredQueue.readAll();
         const merged = [...retained];
         for (const next of newlyDeferred) {
-          if (!merged.some((m) => m.envelope.cmdId === next.envelope.cmdId)) {
+          const nextKey = computeReplayKey(next.envelope);
+          if (!merged.some((m) => computeReplayKey(m.envelope) === nextKey)) {
             merged.push(next);
           }
         }
