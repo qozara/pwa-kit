@@ -7,6 +7,9 @@ import {
   AgentDiagnosticsCollector,
   AgentReplayStore,
   DeferredCommandQueue,
+  buildAndroidGeminiPrompt,
+  buildChatAssistantsPrompt,
+  buildIosShortcutsPrompt,
   defineAgentAction,
   encodeClipboardEnvelope,
 } from '@qozara/pwa-kit/agent-bridge';
@@ -230,5 +233,99 @@ describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred q
     const errEvents = collector.getEvents().filter((e) => e.code === 'ACTION_EXECUTION_FAILED');
     expect(errEvents).toHaveLength(1);
     expect(errEvents[0].message).toBe('RxDB write conflict');
+  });
+
+  it('allows distinct commands that reuse a static LLM placeholder cmdId while still blocking identical replays', async () => {
+    const executedExpenses: unknown[] = [];
+    const executedSettlements: unknown[] = [];
+    const actions = [
+      defineAgentAction({
+        name: 'add_expense',
+        title: 'Add Expense',
+        description: 'Add expense',
+        inputSchema: {
+          type: 'object',
+          required: ['description', 'amount'],
+          properties: {
+            description: { type: 'string' },
+            amount: { type: 'number' },
+            category: { type: 'string', enum: ['food_dining', 'other'] },
+          },
+        },
+        execute: (payload) => {
+          executedExpenses.push(payload);
+        },
+      }),
+      defineAgentAction({
+        name: 'add_settlement',
+        title: 'Add Settlement',
+        description: 'Add settlement',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            settleFullBalance: { type: 'boolean' },
+          },
+        },
+        execute: (payload) => {
+          executedSettlements.push(payload);
+        },
+      }),
+    ];
+
+    const dispatcher = new AgentCommandDispatcher({ appId: 'quozen', actions });
+
+    const cmd1 =
+      'qozara-cmd:v1:{"v":1,"appId":"quozen","cmdId":"a1b2c3d4e5f6","action":"addexpense","payload":{"description":"Pago de restaurante","amount":400,"category":"fooddining"}}';
+    const cmd2 =
+      'qozara-cmd:v1:{"v":1,"appId":"quozen","cmdId":"a1b2c3d4e5f6","action":"add_settlement","payload":{"settleFullBalance":true}}';
+    const cmd1ReorderedExact =
+      'qozara-cmd:v1:{"v":1,"appId":"quozen","cmdId":"a1b2c3d4e5f6","action":"add_expense","payload":{"category":"food_dining","amount":400,"description":"Pago de restaurante"}}';
+
+    const res1 = await dispatcher.dispatchRawInput(cmd1, 'clipboard');
+    expect(res1.status).toBe('executed');
+    expect(executedExpenses).toEqual([
+      { description: 'Pago de restaurante', amount: 400, category: 'food_dining' },
+    ]);
+
+    // Different command with the same placeholder cmdId must NOT be blocked
+    const res2 = await dispatcher.dispatchRawInput(cmd2, 'clipboard');
+    expect(res2.status).toBe('executed');
+    expect(executedSettlements).toEqual([{ settleFullBalance: true }]);
+
+    // Exact replay (even with canonicalized action/enum & different key order) IS blocked
+    const resReplay = await dispatcher.dispatchRawInput(cmd1ReorderedExact, 'clipboard');
+    expect(resReplay.status).toBe('replayed');
+    expect(executedExpenses).toHaveLength(1);
+  });
+
+  it('omits static cmdId instructions from LLM prompts and emits examples for every action with samplePayload', () => {
+    const actions = [
+      defineAgentAction({
+        name: 'add_expense',
+        title: 'Add Expense',
+        description: 'Draft an expense',
+        inputSchema: { type: 'object', properties: { amount: { type: 'number' } } },
+        samplePayload: { amount: 25 },
+        execute: () => {},
+      }),
+      defineAgentAction({
+        name: 'add_settlement',
+        title: 'Add Settlement',
+        description: 'Draft a settlement',
+        inputSchema: { type: 'object', properties: { settleFullBalance: { type: 'boolean' } } },
+        samplePayload: { settleFullBalance: true },
+        execute: () => {},
+      }),
+    ];
+
+    for (const prompt of [
+      buildIosShortcutsPrompt({ appId: 'quozen', appName: 'Quozen', actions }),
+      buildChatAssistantsPrompt({ appId: 'quozen', appName: 'Quozen', actions }),
+      buildAndroidGeminiPrompt({ appId: 'quozen', appName: 'Quozen', actions }),
+    ]) {
+      expect(prompt).not.toContain('"cmdId"');
+      expect(prompt).toContain('"action":"add_expense"');
+      expect(prompt).toContain('"action":"add_settlement"');
+    }
   });
 });
