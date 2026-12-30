@@ -59,3 +59,10 @@ npm audit --audit-level=high
 | Semantic CSS Custom-Property Stylesheet (`./styles.css`) | `src/shell/styles.css` |
 | Test Suites | `tests/{vite,update,agent-bridge,shell}/` |
 | Package Manifest & Exports | `package.json` |
+
+---
+
+## Infrastructure (`qozara/infra`)
+
+- This repository is a pure npm library package with **no** `qozara/infra` stack, Cloudflare DNS, Vercel project, or R2 resources.
+- If a hosted docs site, demo app, or custom domain is ever added, onboard it declaratively via a new isolated stack under `qozara/infra/stacks/<name>/` (reusing `modules/qozara-app`).
