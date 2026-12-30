@@ -328,4 +328,48 @@ describe('@qozara/pwa-agent-bridge core dispatcher, replay store, and deferred q
       expect(prompt).toContain('"action":"add_settlement"');
     }
   });
+
+  it('allows re-executing identical commands when contextKey changes, on explicit skipReplayCheck, or after TTL expiry', async () => {
+    const calls: string[] = [];
+    const actions = [
+      defineAgentAction({
+        name: 'add_settlement',
+        title: 'Settle',
+        description: 'Settle full balance',
+        inputSchema: {
+          type: 'object',
+          properties: { settleFullBalance: { type: 'boolean' } },
+        },
+        execute: () => {
+          calls.push('settled');
+        },
+      }),
+    ];
+
+    const dispatcher = new AgentCommandDispatcher({
+      appId: 'quozen',
+      actions,
+      contextKey: 'group-a',
+    });
+
+    const raw =
+      'qozara-cmd:v1:{"v":1,"appId":"quozen","action":"add_settlement","payload":{"settleFullBalance":true}}';
+
+    // First run in group-a succeeds
+    expect((await dispatcher.dispatchRawInput(raw, 'clipboard')).status).toBe('executed');
+    // Passive replay in same group-a is suppressed
+    expect((await dispatcher.dispatchRawInput(raw, 'clipboard')).status).toBe('replayed');
+    // Explicit manual paste (skipReplayCheck = true) still executes in group-a
+    expect((await dispatcher.dispatchRawInput(raw, 'clipboard', true)).status).toBe('executed');
+    // Switching contextKey to group-b allows passive execution again
+    dispatcher.setContextKey('group-b');
+    expect((await dispatcher.dispatchRawInput(raw, 'clipboard')).status).toBe('executed');
+    expect(calls).toHaveLength(3);
+
+    // TTL expiry check on AgentReplayStore
+    const ttlStore = new AgentReplayStore('test_ttl_store', 10, undefined, 1_000);
+    ttlStore.markConsumed('k1', 10_000);
+    expect(ttlStore.hasConsumed('k1', 10_500)).toBe(true);
+    expect(ttlStore.hasConsumed('k1', 11_001)).toBe(false);
+  });
 });

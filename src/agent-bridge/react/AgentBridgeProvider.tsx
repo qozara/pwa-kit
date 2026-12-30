@@ -80,6 +80,8 @@ export interface AgentBridgeProviderProps {
   actions: readonly AgentActionDescriptor[];
   /** Declarative readiness flag. Commands arriving while false are buffered and auto-flushed when true. */
   isReady?: boolean;
+  /** Optional host context key (e.g., active group ID) so switching contexts allows re-processing the same command. */
+  contextKey?: string;
   /** Automatically inspect the clipboard on mount, window focus, and visibilitychange. Defaults to true. */
   autoReadClipboard?: boolean;
   /** Default visibility for `<AgentPasteButton />` when no user preference is saved. Defaults to false (hidden). */
@@ -156,6 +158,7 @@ export function AgentBridgeProvider({
   iosShortcutUrl: rawIosShortcutUrl,
   actions,
   isReady = true,
+  contextKey,
   autoReadClipboard = true,
   defaultPasteButtonEnabled = false,
   promptOptions,
@@ -198,6 +201,7 @@ export function AgentBridgeProvider({
       appId,
       actions,
       isReady,
+      contextKey,
       diagnostics,
     });
     instancesRef.current = { appId, diagnostics, dispatcher };
@@ -207,6 +211,7 @@ export function AgentBridgeProvider({
 
   dispatcher.setActions(actions);
   dispatcher.setReady(isReady);
+  dispatcher.setContextKey(contextKey);
 
   useEffect(() => {
     diagnostics.setCaptureHistory(enableDiagnostics);
@@ -314,6 +319,10 @@ export function AgentBridgeProvider({
   const lastIgnoredClipboardTextRef = useRef<string | null>(null);
   const lastEmptyLoggedRef = useRef(false);
   const hasWarnedAutoClipboardStatusRef = useRef<'unavailable' | 'permission_denied' | null>(null);
+
+  useEffect(() => {
+    lastIgnoredClipboardTextRef.current = null;
+  }, [contextKey]);
 
   useEffect(() => {
     return () => {
@@ -530,9 +539,11 @@ export function AgentBridgeProvider({
           return { status: 'empty' };
         }
 
+        // Explicit manual Paste always re-executes (bypasses passive replay store; in-flight lock still prevents double-tap stacking)
+        const skipReplayCheck = mode === 'manual';
         const result = extracted.ok
-          ? await dispatcher.dispatchEnvelope(extracted.envelope, 'clipboard', false)
-          : await dispatcher.dispatchRawInput(readRes.text, 'clipboard');
+          ? await dispatcher.dispatchEnvelope(extracted.envelope, 'clipboard', skipReplayCheck)
+          : await dispatcher.dispatchRawInput(readRes.text, 'clipboard', skipReplayCheck);
 
         // Clipboard errors are logged to console and DiagnosticsDrawer without surfacing intrusive UI banners
         handleDispatchResult(result, false);

@@ -28,7 +28,11 @@ export type {
   ExtractEnvelopeResult,
 } from './core/extractor.js';
 
-export { DEFAULT_REPLAY_MAX_ENTRIES, AgentReplayStore } from './core/replay-store.js';
+export {
+  DEFAULT_REPLAY_MAX_ENTRIES,
+  DEFAULT_REPLAY_TTL_MS,
+  AgentReplayStore,
+} from './core/replay-store.js';
 export { DeferredCommandQueue, getDeferredQueueStorageKey } from './core/deferred-queue.js';
 export type { StoredDeferredItem } from './core/deferred-queue.js';
 
