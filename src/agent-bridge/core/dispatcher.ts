@@ -39,17 +39,23 @@ function fnv1a32Hex(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function computeReplayKey(envelope: Pick<QozaraAgentEnvelope, 'cmdId' | 'action' | 'payload'>): string {
+function computeReplayKey(
+  envelope: Pick<QozaraAgentEnvelope, 'cmdId' | 'action' | 'payload'>,
+  contextKey?: string
+): string {
   const fingerprint = fnv1a32Hex(
     canonicalJson({ action: envelope.action, payload: envelope.payload })
   );
-  return `${envelope.cmdId}:${fingerprint}`;
+  const scopePrefix = contextKey?.trim() ? `${contextKey.trim()}:` : '';
+  return `${scopePrefix}${envelope.cmdId}:${fingerprint}`;
 }
 
 export interface AgentCommandDispatcherConfig {
   appId: string;
   actions: readonly AgentActionDescriptor[];
   isReady?: boolean;
+  /** Optional host context scope (e.g. active group ID) so switching contexts allows re-running the same command. */
+  contextKey?: string;
   diagnostics?: AgentDiagnosticsCollector;
   replayStore?: AgentReplayStore;
   deferredQueue?: DeferredCommandQueue;
@@ -59,6 +65,7 @@ export class AgentCommandDispatcher {
   private readonly appId: string;
   private actions: readonly AgentActionDescriptor[];
   private isReady: boolean;
+  private contextKey?: string;
   private readonly diagnostics?: AgentDiagnosticsCollector;
   private readonly replayStore: AgentReplayStore;
   private readonly deferredQueue: DeferredCommandQueue;
@@ -69,6 +76,7 @@ export class AgentCommandDispatcher {
     this.appId = config.appId;
     this.actions = config.actions;
     this.isReady = config.isReady ?? true;
+    this.contextKey = config.contextKey;
     this.diagnostics = config.diagnostics;
     this.replayStore =
       config.replayStore ??
@@ -83,6 +91,10 @@ export class AgentCommandDispatcher {
 
   setReady(ready: boolean): void {
     this.isReady = ready;
+  }
+
+  setContextKey(contextKey?: string): void {
+    this.contextKey = contextKey;
   }
 
   hasDeferred(): boolean {
@@ -218,24 +230,26 @@ export class AgentCommandDispatcher {
             payload: normalizedPayload as Record<string, unknown>,
           };
 
-    const replayKey = computeReplayKey(normalizedEnvelope);
+    const replayKey = computeReplayKey(normalizedEnvelope, this.contextKey);
 
-    if (!skipReplayCheck) {
-      if (this.inFlightCmdIds.has(replayKey) || this.replayStore.hasConsumed(replayKey)) {
-        this.diagnostics?.emit({
-          level: 'warn',
-          code: 'COMMAND_REPLAYED',
-          source,
-          message: `Ignored duplicate command "${normalizedEnvelope.cmdId}"`,
-          details: { cmdId: normalizedEnvelope.cmdId, action: normalizedEnvelope.action },
-        });
-        return {
-          status: 'replayed',
-          action: normalizedEnvelope.action,
-          cmdId: normalizedEnvelope.cmdId,
-          source,
-        };
-      }
+    // Always block concurrent in-flight execution of the same command; bypass passive replay store when skipReplayCheck is set (e.g. explicit manual Paste)
+    if (
+      this.inFlightCmdIds.has(replayKey) ||
+      (!skipReplayCheck && this.replayStore.hasConsumed(replayKey))
+    ) {
+      this.diagnostics?.emit({
+        level: 'warn',
+        code: 'COMMAND_REPLAYED',
+        source,
+        message: `Ignored duplicate command "${normalizedEnvelope.cmdId}"`,
+        details: { cmdId: normalizedEnvelope.cmdId, action: normalizedEnvelope.action },
+      });
+      return {
+        status: 'replayed',
+        action: normalizedEnvelope.action,
+        cmdId: normalizedEnvelope.cmdId,
+        source,
+      };
     }
 
     // Declarative readiness deferral so host actions never duplicate boilerplate checks
@@ -379,8 +393,8 @@ export class AgentCommandDispatcher {
         const newlyDeferred = this.deferredQueue.readAll();
         const merged = [...retained];
         for (const next of newlyDeferred) {
-          const nextKey = computeReplayKey(next.envelope);
-          if (!merged.some((m) => computeReplayKey(m.envelope) === nextKey)) {
+          const nextKey = computeReplayKey(next.envelope, this.contextKey);
+          if (!merged.some((m) => computeReplayKey(m.envelope, this.contextKey) === nextKey)) {
             merged.push(next);
           }
         }
